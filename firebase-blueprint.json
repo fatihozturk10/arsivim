@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's Arşivim profile, showcase favorites, interests, and app preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "username": { "type": "string", "description": "Unique handle without @." },
+        "bio": { "type": "string", "description": "Short Turkish profile bio." },
+        "avatarIndex": { "type": "integer", "description": "Selected avatar theme index." },
+        "favoriteItemIds": { "type": "array", "description": "Up to 4 favorite media IDs for profile showcase." },
+        "interests": { "type": "array", "description": "Selected onboarding interests (GAME, MOVIE, SERIES, ANIME)." },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether user completed 3-step onboarding." },
+        "profileVisibility": { "type": "string", "enum": ["PUBLIC", "FRIENDS"], "description": "Privacy visibility setting." },
+        "themePreference": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"], "description": "Theme mode." },
+        "notificationsEnabled": { "type": "boolean", "description": "Push/in-app notification preference." },
+        "proSubscriber": { "type": "boolean", "description": "Pro subscription status." },
+        "steamConnected": { "type": "boolean", "description": "Steam account link toggle placeholder state." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "username", "onboardingCompleted", "profileVisibility", "themePreference", "createdAt", "updatedAt"]
+    },
+    "UserMediaEntry": {
+      "title": "UserMediaEntry",
+      "description": "A user's personal tracking record for a game, movie, or TV series.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "mediaId": { "type": "string", "description": "Catalog/API media identifier." },
+        "mediaTitle": { "type": "string", "description": "Title of the media item." },
+        "mediaType": { "type": "string", "enum": ["GAME", "MOVIE", "SERIES"], "description": "Media type." },
+        "status": { "type": "string", "enum": ["COMPLETED", "IN_PROGRESS", "WISHLIST", "DROPPED"], "description": "Tracking status." },
+        "rating": { "type": "number", "description": "User rating from 0.0 to 10.0." },
+        "minutesSpent": { "type": "integer", "description": "Total time spent in minutes." },
+        "currentSeason": { "type": "integer", "description": "Current season for TV series." },
+        "currentEpisode": { "type": "integer", "description": "Current episode for TV series." },
+        "review": { "type": "string", "description": "Short personal note/review." },
+        "posterKey": { "type": "string", "description": "Poster key or URL." },
+        "year": { "type": "integer", "description": "Release year." },
+        "genres": { "type": "array", "description": "Genre tags (max 6)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "mediaId", "mediaTitle", "mediaType", "status", "rating", "minutesSpent", "createdAt", "updatedAt"]
+    },
+    "TierListDoc": {
+      "title": "TierListDoc",
+      "description": "User-authored Tier List with S/A/B/C/D customizable rows and ordered media IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Tier list title." },
+        "category": { "type": "string", "enum": ["ALL", "GAME", "MOVIE", "SERIES"], "description": "Category scope." },
+        "rows": { "type": "array", "description": "Native list of tier row maps (id, label, colorHex, itemIds)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "category", "rows", "createdAt", "updatedAt"]
+    },
+    "FriendshipDoc": {
+      "title": "FriendshipDoc",
+      "description": "Friend connection, pending request, compatibility score, and shared media.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "friendUsername": { "type": "string", "description": "Friend handle." },
+        "friendDisplayName": { "type": "string", "description": "Friend display name." },
+        "friendAvatarIndex": { "type": "integer", "description": "Friend avatar theme index." },
+        "friendBio": { "type": "string", "description": "Friend bio." },
+        "status": { "type": "string", "enum": ["ACCEPTED", "PENDING_INCOMING", "PENDING_OUTGOING"], "description": "Friendship status." },
+        "compatibilityScore": { "type": "integer", "description": "Taste match percentage (0-100)." },
+        "sharedMediaIds": { "type": "array", "description": "Shared media IDs (max 20)." },
+        "recentActivityText": { "type": "string", "description": "Latest activity snippet." },
+        "totalHours": { "type": "integer", "description": "Friend's total logged hours." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "friendUsername", "friendDisplayName", "status", "compatibilityScore", "createdAt", "updatedAt"]
+    },
+    "ActivityDoc": {
+      "title": "ActivityDoc",
+      "description": "Activity timeline event for user and friend actions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "actorName": { "type": "string", "description": "Name of actor." },
+        "actorAvatarIndex": { "type": "integer", "description": "Actor avatar index." },
+        "mediaId": { "type": "string", "description": "Related media ID." },
+        "mediaTitle": { "type": "string", "description": "Related media title." },
+        "mediaType": { "type": "string", "enum": ["GAME", "MOVIE", "SERIES"], "description": "Media type." },
+        "actionType": { "type": "string", "enum": ["RATED", "COMPLETED", "STARTED", "TIER_CREATED", "WISHLISTED"], "description": "Action kind." },
+        "rating": { "type": "number", "description": "Optional rating attached to event." },
+        "comment": { "type": "string", "description": "Short commentary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "actorName", "mediaId", "mediaTitle", "mediaType", "actionType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile, showcase favorites, and settings."
+    },
+    "/users/{userId}/library/{itemId}": {
+      "schema": { "$ref": "#/entities/UserMediaEntry" },
+      "description": "User's games, movies, and TV series library entries with status, ratings, hours, and reviews."
+    },
+    "/users/{userId}/tier_lists/{tierListId}": {
+      "schema": { "$ref": "#/entities/TierListDoc" },
+      "description": "User's saved S/A/B/C/D tier lists."
+    },
+    "/users/{userId}/friendships/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendshipDoc" },
+      "description": "User's friends, friend requests, compatibility scores, and shared titles."
+    },
+    "/users/{userId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityDoc" },
+      "description": "Activity feed events for user and friends."
+    }
+  }
+}

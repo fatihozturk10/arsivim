@@ -1,0 +1,6 @@
+{
+  "name": "Arşivim",
+  "description": "Oynadığın oyunlar, izlediğin film ve diziler için tek profil. Puanla, tier list yap, harcadığın saatleri gör ve arkadaşlarınla karşılaştır.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,219 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMediaType(mt) {
+      return mt in ['GAME', 'MOVIE', 'SERIES'];
+    }
+
+    // --- VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP) ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+             (!('avatarIndex' in data) || (data.avatarIndex is int && data.avatarIndex >= 0 && data.avatarIndex <= 20)) &&
+             (!('favoriteItemIds' in data) || (data.favoriteItemIds is list && data.favoriteItemIds.size() <= 4 && (data.favoriteItemIds.size() == 0 || data.favoriteItemIds[0] is string))) &&
+             (!('interests' in data) || (data.interests is list && data.interests.size() <= 8 && (data.interests.size() == 0 || data.interests[0] is string))) &&
+             data.onboardingCompleted is bool &&
+             data.profileVisibility in ['PUBLIC', 'FRIENDS'] &&
+             data.themePreference in ['DARK', 'LIGHT', 'SYSTEM'] &&
+             (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+             (!('proSubscriber' in data) || data.proSubscriber is bool) &&
+             (!('steamConnected' in data) || data.steamConnected is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLibraryEntry(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128 &&
+             data.mediaTitle is string && data.mediaTitle.size() >= 1 && data.mediaTitle.size() <= 160 &&
+             isValidMediaType(data.mediaType) &&
+             data.status in ['COMPLETED', 'IN_PROGRESS', 'WISHLIST', 'DROPPED'] &&
+             data.rating is number && data.rating >= 0 && data.rating <= 10 &&
+             data.minutesSpent is int && data.minutesSpent >= 0 && data.minutesSpent <= 3000000 &&
+             (!('currentSeason' in data) || (data.currentSeason is int && data.currentSeason >= 0 && data.currentSeason <= 200)) &&
+             (!('currentEpisode' in data) || (data.currentEpisode is int && data.currentEpisode >= 0 && data.currentEpisode <= 5000)) &&
+             (!('review' in data) || (data.review is string && data.review.size() <= 600)) &&
+             (!('posterKey' in data) || (data.posterKey is string && data.posterKey.size() <= 256)) &&
+             (!('year' in data) || (data.year is int && data.year >= 1900 && data.year <= 2100)) &&
+             (!('genres' in data) || (data.genres is list && data.genres.size() <= 6 && (data.genres.size() == 0 || data.genres[0] is string))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTierList(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.category in ['ALL', 'GAME', 'MOVIE', 'SERIES'] &&
+             data.rows is list && data.rows.size() >= 1 && data.rows.size() <= 10 &&
+             (data.rows.size() == 0 || data.rows[0] is map) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendship(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.friendUsername is string && data.friendUsername.size() >= 2 && data.friendUsername.size() <= 40 &&
+             data.friendDisplayName is string && data.friendDisplayName.size() >= 1 && data.friendDisplayName.size() <= 60 &&
+             (!('friendAvatarIndex' in data) || (data.friendAvatarIndex is int && data.friendAvatarIndex >= 0 && data.friendAvatarIndex <= 20)) &&
+             (!('friendBio' in data) || (data.friendBio is string && data.friendBio.size() <= 200)) &&
+             data.status in ['ACCEPTED', 'PENDING_INCOMING', 'PENDING_OUTGOING'] &&
+             data.compatibilityScore is int && data.compatibilityScore >= 0 && data.compatibilityScore <= 100 &&
+             (!('sharedMediaIds' in data) || (data.sharedMediaIds is list && data.sharedMediaIds.size() <= 20 && (data.sharedMediaIds.size() == 0 || data.sharedMediaIds[0] is string))) &&
+             (!('recentActivityText' in data) || (data.recentActivityText is string && data.recentActivityText.size() <= 200)) &&
+             (!('totalHours' in data) || (data.totalHours is int && data.totalHours >= 0 && data.totalHours <= 100000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivity(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
+             (!('actorAvatarIndex' in data) || (data.actorAvatarIndex is int && data.actorAvatarIndex >= 0 && data.actorAvatarIndex <= 20)) &&
+             data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128 &&
+             data.mediaTitle is string && data.mediaTitle.size() >= 1 && data.mediaTitle.size() <= 160 &&
+             isValidMediaType(data.mediaType) &&
+             data.actionType in ['RATED', 'COMPLETED', 'STARTED', 'TIER_CREATED', 'WISHLISTED'] &&
+             (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 10)) &&
+             (!('comment' in data) || (data.comment is string && data.comment.size() <= 300)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'username', 'onboardingCompleted', 'profileVisibility', 'themePreference', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'username', 'bio', 'avatarIndex', 'favoriteItemIds', 'interests', 'onboardingCompleted', 'profileVisibility', 'themePreference', 'notificationsEnabled', 'proSubscriber', 'steamConnected', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarIndex', 'favoriteItemIds', 'interests', 'onboardingCompleted', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['profileVisibility', 'themePreference', 'notificationsEnabled', 'proSubscriber', 'steamConnected', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // User Media Library Entries
+      match /library/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'mediaId', 'mediaTitle', 'mediaType', 'status', 'rating', 'minutesSpent', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'mediaId', 'mediaTitle', 'mediaType', 'status', 'rating', 'minutesSpent', 'currentSeason', 'currentEpisode', 'review', 'posterKey', 'year', 'genres', 'createdAt', 'updatedAt']) &&
+                         isValidLibraryEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidLibraryEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().mediaId == existing().mediaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['mediaTitle', 'mediaType', 'status', 'rating', 'minutesSpent', 'currentSeason', 'currentEpisode', 'review', 'posterKey', 'year', 'genres', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // User Tier Lists
+      match /tier_lists/{tierListId} {
+        allow get: if isOwner(userId) && isValidId(tierListId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(tierListId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'category', 'rows', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'category', 'rows', 'createdAt', 'updatedAt']) &&
+                         isValidTierList(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(tierListId) &&
+                         isValidTierList(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'rows', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(tierListId);
+      }
+
+      // User Friendships
+      match /friendships/{friendId} {
+        allow get: if isOwner(userId) && isValidId(friendId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(friendId) &&
+                         incoming().keys().hasAll(['userId', 'friendUsername', 'friendDisplayName', 'status', 'compatibilityScore', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'friendUsername', 'friendDisplayName', 'friendAvatarIndex', 'friendBio', 'status', 'compatibilityScore', 'sharedMediaIds', 'recentActivityText', 'totalHours', 'createdAt', 'updatedAt']) &&
+                         isValidFriendship(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(friendId) &&
+                         isValidFriendship(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'compatibilityScore', 'sharedMediaIds', 'recentActivityText', 'totalHours', 'friendBio', 'friendDisplayName', 'friendAvatarIndex', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(friendId);
+      }
+
+      // User Activity Feed
+      match /activities/{activityId} {
+        allow get: if isOwner(userId) && isValidId(activityId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(activityId) &&
+                         incoming().keys().hasAll(['userId', 'actorName', 'mediaId', 'mediaTitle', 'mediaType', 'actionType', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'actorName', 'actorAvatarIndex', 'mediaId', 'mediaTitle', 'mediaType', 'actionType', 'rating', 'comment', 'createdAt']) &&
+                         isValidActivity(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(activityId);
+      }
+    }
+  }
+}

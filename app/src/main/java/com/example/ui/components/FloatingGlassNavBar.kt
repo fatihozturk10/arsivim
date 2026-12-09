@@ -1,0 +1,254 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.ui.i18n.appStrings
+import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.ElectricVioletBright
+import com.example.ui.theme.LocalArsivimColors
+
+enum class MainTab(
+    val labelTr: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    DISCOVER("Keşfet", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    SEARCH("Arama", Icons.Rounded.Search, Icons.Outlined.Search),
+    TIER_LIST("Tier List", Icons.Rounded.Layers, Icons.Outlined.Layers),
+    PROFILE("Profil", Icons.Rounded.Person, Icons.Outlined.Person)
+}
+
+@Composable
+fun FloatingGlassNavBar(
+    selectedTab: MainTab,
+    visible: Boolean,
+    onSelectTab: (MainTab) -> Unit,
+    onQuickAddClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalArsivimColors.current
+    val haptic = LocalHapticFeedback.current
+    val s = appStrings()
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 500.dp)
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 20.dp,
+                        shape = RoundedCornerShape(30.dp),
+                        ambientColor = ElectricViolet.copy(alpha = 0.28f),
+                        spotColor = Color.Black.copy(alpha = 0.6f)
+                    )
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(ext.glassSurface)
+                    .border(
+                        width = 1.dp,
+                        color = if (ext.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(30.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavTabItem(
+                    tab = MainTab.DISCOVER,
+                    selected = selectedTab == MainTab.DISCOVER,
+                    onClick = { onSelectTab(MainTab.DISCOVER) },
+                    modifier = Modifier.weight(1f)
+                )
+                NavTabItem(
+                    tab = MainTab.SEARCH,
+                    selected = selectedTab == MainTab.SEARCH,
+                    onClick = { onSelectTab(MainTab.SEARCH) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Center glowing "+" Quick Add button with tactile press spring
+                val addInteraction = remember { MutableInteractionSource() }
+                val addPressed by addInteraction.collectIsPressedAsState()
+                val addScale by animateFloatAsState(
+                    targetValue = if (addPressed) 0.92f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    label = "add_fab_scale"
+                )
+                Box(
+                    modifier = Modifier
+                        .scale(addScale)
+                        .size(50.dp)
+                        .shadow(14.dp, CircleShape, ambientColor = ElectricViolet, spotColor = ElectricViolet)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(ElectricVioletBright, ElectricViolet)
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                        .clickable(
+                            interactionSource = addInteraction,
+                            indication = androidx.compose.material3.ripple(color = Color.White)
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onQuickAddClick()
+                        }
+                        .testTag("nav_quick_add_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = s.quickAdd,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                NavTabItem(
+                    tab = MainTab.TIER_LIST,
+                    selected = selectedTab == MainTab.TIER_LIST,
+                    onClick = { onSelectTab(MainTab.TIER_LIST) },
+                    modifier = Modifier.weight(1f)
+                )
+                NavTabItem(
+                    tab = MainTab.PROFILE,
+                    selected = selectedTab == MainTab.PROFILE,
+                    onClick = { onSelectTab(MainTab.PROFILE) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavTabItem(
+    tab: MainTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalArsivimColors.current
+    val haptic = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tab_scale"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) ext.accentBright else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "tab_color"
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) ElectricViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f) else Color.Transparent,
+        animationSpec = tween(200),
+        label = "tab_pill_bg"
+    )
+
+    val s = appStrings()
+    val tabLabel = when (tab) {
+        MainTab.DISCOVER -> s.tabDiscover
+        MainTab.SEARCH -> s.tabSearch
+        MainTab.TIER_LIST -> s.tabTierList
+        MainTab.PROFILE -> s.tabProfile
+    }
+
+    Column(
+        modifier = modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(20.dp))
+            .background(pillBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
+            .padding(vertical = 6.dp, horizontal = 2.dp)
+            .testTag("nav_tab_${tab.name.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+            contentDescription = tabLabel,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = tabLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            maxLines = 1
+        )
+    }
+}
