@@ -29,12 +29,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -44,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppLanguageStore
+import com.example.data.AppTourSeenStore
 import com.example.data.ArsivimRepository
 import com.example.data.ExternalMediaClient
 import com.example.data.IntroSeenStore
@@ -54,6 +57,7 @@ import com.example.data.UserProfile
 import com.example.data.performSignOut
 import com.example.ui.ArsivimViewModel
 import com.example.ui.components.FloatingGlassNavBar
+import com.example.ui.components.InteractiveCoachTourOverlay
 import com.example.ui.components.MainTab
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DiscoverScreen
@@ -65,6 +69,7 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QuickAddSheet
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TasteGalaxyScreen
 import com.example.ui.screens.TierListScreen
 import com.example.ui.screens.YearRecapWrappedScreen
 import com.example.ui.i18n.AppLanguage
@@ -82,10 +87,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 sealed interface OverlayScreen {
     data object None : OverlayScreen
-    data class MediaDetail(val mediaId: String) : OverlayScreen
+    data class MediaDetail(val mediaId: String, val returnTo: OverlayScreen = None) : OverlayScreen
     data object Friends : OverlayScreen
     data object Settings : OverlayScreen
     data object YearRecap : OverlayScreen
+    data class TasteGalaxy(val initialFriendId: String? = null) : OverlayScreen
 }
 
 class MainActivity : ComponentActivity() {
@@ -241,6 +247,13 @@ private fun AuthenticatedAppShell(
     var overlay by remember { mutableStateOf<OverlayScreen>(OverlayScreen.None) }
     var showQuickAdd by remember { mutableStateOf(false) }
 
+    val tourSeen by remember(context) {
+        AppTourSeenStore.observeSeen(context)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var replayingTour by remember { mutableStateOf(false) }
+    val showAppTour = (tourSeen == false || replayingTour) && overlay == OverlayScreen.None && !showQuickAdd
+    val tourAnchors = remember { mutableStateMapOf<String, Rect>() }
+
     val discoverListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
     val tierListState = rememberLazyListState()
@@ -321,6 +334,8 @@ private fun AuthenticatedAppShell(
                                                 listState = discoverListState,
                                                 onOpenSearch = { selectedTab = MainTab.SEARCH },
                                                 onOpenFriends = { overlay = OverlayScreen.Friends },
+                                                onOpenGalaxy = { overlay = OverlayScreen.TasteGalaxy() },
+                                                onStartGuide = { replayingTour = true },
                                                 onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) },
                                                 onQuickStatus = { item, st -> viewModel.quickSetStatus(item, st) },
                                                 onQuickAddTier = { item -> viewModel.addMediaToDefaultTier(item, "S") }
@@ -361,6 +376,7 @@ private fun AuthenticatedAppShell(
                                                 onOpenFriends = { overlay = OverlayScreen.Friends },
                                                 onOpenSettings = { overlay = OverlayScreen.Settings },
                                                 onOpenYearRecap = { overlay = OverlayScreen.YearRecap },
+                                                onOpenGalaxy = { overlay = OverlayScreen.TasteGalaxy() },
                                                 onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) },
                                                 onOpenTierTab = { selectedTab = MainTab.TIER_LIST },
                                                 onQuickStatus = { item, st -> viewModel.quickSetStatus(item, st) },
@@ -375,6 +391,7 @@ private fun AuthenticatedAppShell(
 
                                 is OverlayScreen.MediaDetail -> {
                                     val targetItem = viewModel.findMedia(activeOverlay.mediaId) ?: catalog.first()
+                                    val returnDestination = activeOverlay.returnTo
                                     MediaDetailScreen(
                                         item = targetItem,
                                         userEntry = libraryMap[targetItem.id],
@@ -382,17 +399,17 @@ private fun AuthenticatedAppShell(
                                         libraryMap = libraryMap,
                                         isTimerRunningForThis = activeTimerMediaId == targetItem.id,
                                         activeTimerSeconds = activeTimerSeconds,
-                                        onBack = { overlay = OverlayScreen.None },
+                                        onBack = { overlay = returnDestination },
                                         onSaveEntry = { status, rating, mins, season, ep, review ->
                                             viewModel.saveFullMediaEntry(targetItem, status, rating, mins, season, ep, review)
                                         },
                                         onDeleteEntry = {
                                             viewModel.removeLibraryEntry(targetItem.id, targetItem.title)
-                                            overlay = OverlayScreen.None
+                                            overlay = returnDestination
                                         },
                                         onTogglePlayTimer = { viewModel.togglePlayTimer(targetItem) },
                                         onAddToTier = { tierLabel -> viewModel.addMediaToDefaultTier(targetItem, tierLabel) },
-                                        onOpenSimilar = { sim: MediaItem -> overlay = OverlayScreen.MediaDetail(sim.id) },
+                                        onOpenSimilar = { sim: MediaItem -> overlay = OverlayScreen.MediaDetail(sim.id, returnDestination) },
                                         onQuickStatusSimilar = { sim, st -> viewModel.quickSetStatus(sim, st) },
                                         onQuickAddTierSimilar = { sim -> viewModel.addMediaToDefaultTier(sim, "S") }
                                     )
@@ -406,7 +423,8 @@ private fun AuthenticatedAppShell(
                                     onAddFriend = { viewModel.addFriend(it) },
                                     onAcceptRequest = { viewModel.acceptFriend(it) },
                                     onRemoveFriend = { viewModel.removeFriend(it) },
-                                    onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) }
+                                    onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id, OverlayScreen.Friends) },
+                                    onOpenGalaxy = { friendId -> overlay = OverlayScreen.TasteGalaxy(friendId) }
                                 )
 
                                 OverlayScreen.Settings -> SettingsScreen(
@@ -425,6 +443,11 @@ private fun AuthenticatedAppShell(
                                     },
                                     onBack = { overlay = OverlayScreen.None },
                                     onReplayIntro = onReplayIntro,
+                                    onReplayTour = {
+                                        overlay = OverlayScreen.None
+                                        selectedTab = MainTab.DISCOVER
+                                        replayingTour = true
+                                    },
                                     onUpdateSettings = { theme, vis, notif, pro, steam ->
                                         viewModel.updateSettings(theme, vis, notif, pro, steam)
                                     },
@@ -443,17 +466,55 @@ private fun AuthenticatedAppShell(
                                     onClose = { overlay = OverlayScreen.None },
                                     onShowMessage = { viewModel.showMessage(it) }
                                 )
+
+                                is OverlayScreen.TasteGalaxy -> TasteGalaxyScreen(
+                                    username = resolvedProfile.username,
+                                    library = library,
+                                    libraryMap = libraryMap,
+                                    catalog = catalog,
+                                    friends = friends,
+                                    initialFriendId = activeOverlay.initialFriendId,
+                                    onBack = { overlay = OverlayScreen.None },
+                                    onOpenMedia = { item ->
+                                        overlay = OverlayScreen.MediaDetail(
+                                            mediaId = item.id,
+                                            returnTo = activeOverlay
+                                        )
+                                    },
+                                    onQuickWishlist = { item ->
+                                        viewModel.quickSetStatus(item, com.example.data.TrackingStatus.WISHLIST)
+                                    },
+                                    onShowMessage = { viewModel.showMessage(it) }
+                                )
                             }
                         }
 
-                        // Floating Glass Navigation Bar (only on root tabs; auto-hides on scroll down)
+                        // Floating Glass Navigation Bar (always kept visible during the interactive coach tour)
                         FloatingGlassNavBar(
                             selectedTab = selectedTab,
-                            visible = overlay == OverlayScreen.None && navBarVisible,
+                            visible = overlay == OverlayScreen.None && (navBarVisible || showAppTour),
                             onSelectTab = { selectedTab = it },
                             onQuickAddClick = { showQuickAdd = true },
+                            onReportAnchor = { key, rect -> tourAnchors[key] = rect },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
+
+                        // Interactive Skippable Spotlight Walkthrough Guide
+                        if (showAppTour) {
+                            InteractiveCoachTourOverlay(
+                                anchorBounds = tourAnchors.toMap(),
+                                onNavigateTab = { tab -> selectedTab = tab },
+                                onDismiss = {
+                                    replayingTour = false
+                                    scope.launch { AppTourSeenStore.markSeen(context, true) }
+                                },
+                                onFinishAndQuickAdd = {
+                                    replayingTour = false
+                                    scope.launch { AppTourSeenStore.markSeen(context, true) }
+                                    showQuickAdd = true
+                                }
+                            )
+                        }
 
                         SnackbarHost(
                             hostState = snackbarHostState,

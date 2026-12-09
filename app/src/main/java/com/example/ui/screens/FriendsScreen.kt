@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QrCode2
@@ -88,7 +89,8 @@ fun FriendsScreen(
     onAddFriend: (String) -> Unit,
     onAcceptRequest: (String) -> Unit,
     onRemoveFriend: (String) -> Unit,
-    onOpenMedia: (MediaItem) -> Unit
+    onOpenMedia: (MediaItem) -> Unit,
+    onOpenGalaxy: (String?) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -281,6 +283,56 @@ fun FriendsScreen(
         }
 
         // Accepted Friends List
+        if (acceptedFriends.isNotEmpty()) {
+            item(key = "friends_galaxy_cta") {
+                val gTitle = when (s.language) {
+                    AppLanguage.TR -> "Zevk Galaksilerini Üst Üste Bindir"
+                    AppLanguage.EN -> "Overlay Your Taste Galaxies"
+                    AppLanguage.DE -> "Geschmacks-Galaxien überlagern"
+                }
+                val gSub = when (s.language) {
+                    AppLanguage.TR -> "Ortak bölgelerini ve senin göremediğin ama arkadaşının yaşadığı adaları keşfet."
+                    AppLanguage.EN -> "See shared territories and uncharted islands only your friend lives in."
+                    AppLanguage.DE -> "Entdecke gemeinsame Zonen und unentdeckte Inseln deiner Freunde."
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFF0E0B26), Color(0xFF1F1654), Color(0xFF0A2438))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                        .clickable { onOpenGalaxy(acceptedFriends.first().id) }
+                        .padding(14.dp)
+                        .testTag("friends_open_galaxy_banner")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF22D3EE).copy(alpha = 0.18f))
+                                .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Explore, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(22.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(gTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                            Text(gSub, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC4C8E8))
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "friends_list_header") {
             Text(
                 text = "${s.yourFriends} (${acceptedFriends.size})",
@@ -455,6 +507,30 @@ fun FriendsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+
+                    // Direct CTA: Overlay Galaxies with this friend
+                    val galaxyBtnLabel = when (s.language) {
+                        AppLanguage.TR -> "Galaksileri Üst Üste Bindir"
+                        AppLanguage.EN -> "Overlay Taste Galaxies"
+                        AppLanguage.DE -> "Galaxien überlagern"
+                    }
+                    Button(
+                        onClick = {
+                            val targetId = friend.id
+                            inspectedFriend = null
+                            onOpenGalaxy(targetId)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("friend_dialog_open_galaxy")
+                    ) {
+                        Icon(Icons.Rounded.Explore, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(galaxyBtnLabel, color = Color.White, fontWeight = FontWeight.Bold)
                     }
 
                     if (sharedItems.isNotEmpty()) {

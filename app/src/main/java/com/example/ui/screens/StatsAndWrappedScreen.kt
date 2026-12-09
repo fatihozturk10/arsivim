@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -65,6 +67,7 @@ import java.util.Locale
 fun StatsDashboardContent(
     stats: StatsSummary,
     onOpenYearRecap: () -> Unit,
+    onOpenGalaxy: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalArsivimColors.current
@@ -121,6 +124,83 @@ fun StatsDashboardContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
+
+        // Taste Galaxy Hero Card
+        val galaxyTag = when (s.language) {
+            AppLanguage.TR -> "2B TON × TEMPO HARİTASI"
+            AppLanguage.EN -> "2D TONE × PACE STAR MAP"
+            AppLanguage.DE -> "2D TON × TEMPO STERNENKARTE"
+        }
+        val galaxyTitle = when (s.language) {
+            AppLanguage.TR -> "Zevk Galaksisi"
+            AppLanguage.EN -> "Taste Galaxy"
+            AppLanguage.DE -> "Geschmacks-Galaxie"
+        }
+        val galaxySub = when (s.language) {
+            AppLanguage.TR -> "Arkadaşlarınla haritaları üst üste bindir, ortak bölgeleri ve keşfetmediğin adaları gör."
+            AppLanguage.EN -> "Overlay maps with friends to reveal shared zones & uncharted islands."
+            AppLanguage.DE -> "Überlagere Karten mit Freunden für gemeinsame Zonen & neue Inseln."
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF0A0918), Color(0xFF1A1442), Color(0xFF0B2236))
+                    )
+                )
+                .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.36f), RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpenGalaxy)
+                .padding(18.dp)
+                .testTag("stats_open_galaxy_card")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = galaxyTag,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF5EEAD4)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = galaxyTitle,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = galaxySub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFC8CCE8)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF070612))
+                        .border(1.dp, Color(0xFF8B6EFF).copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        drawCircle(Color(0xFF8B6EFF).copy(alpha = 0.30f), radius = w * 0.34f, center = Offset(w * 0.36f, h * 0.42f))
+                        drawCircle(Color(0xFF22D3EE).copy(alpha = 0.28f), radius = w * 0.30f, center = Offset(w * 0.68f, h * 0.58f))
+                        drawLine(Color(0x88FFFFFF), Offset(w * 0.24f, h * 0.35f), Offset(w * 0.52f, h * 0.50f), strokeWidth = 1.2.dp.toPx())
+                        drawLine(Color(0x8822D3EE), Offset(w * 0.52f, h * 0.50f), Offset(w * 0.76f, h * 0.36f), strokeWidth = 1.2.dp.toPx())
+                        drawCircle(Color(0xFF8B6EFF), radius = 2.6.dp.toPx(), center = Offset(w * 0.24f, h * 0.35f))
+                        drawCircle(StarGold, radius = 3.2.dp.toPx(), center = Offset(w * 0.52f, h * 0.50f))
+                        drawCircle(Color(0xFF22D3EE), radius = 2.6.dp.toPx(), center = Offset(w * 0.76f, h * 0.36f))
+                    }
                 }
             }
         }

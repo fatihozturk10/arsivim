@@ -54,6 +54,21 @@ object IntroSeenStore {
     }
 }
 
+object AppTourSeenStore {
+    private val keyTourSeen = booleanPreferencesKey("interactive_app_tour_v1_seen")
+
+    fun observeSeen(context: Context): Flow<Boolean?> =
+        context.applicationContext.arsivimDataStore.data.map { prefs ->
+            prefs[keyTourSeen] ?: false
+        }
+
+    suspend fun markSeen(context: Context, seen: Boolean = true) {
+        context.applicationContext.arsivimDataStore.edit { prefs ->
+            prefs[keyTourSeen] = seen
+        }
+    }
+}
+
 class ArsivimRepository(
     private val db: FirebaseFirestore,
     private val appContext: Context,

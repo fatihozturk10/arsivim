@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -70,6 +73,7 @@ import com.example.data.TrackingStatus
 import com.example.data.UserMediaEntry
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.PosterCard
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.localizedSingular
@@ -99,6 +103,8 @@ fun DiscoverScreen(
     listState: LazyListState,
     onOpenSearch: () -> Unit,
     onOpenFriends: () -> Unit,
+    onOpenGalaxy: () -> Unit = {},
+    onStartGuide: () -> Unit = {},
     onOpenMedia: (MediaItem) -> Unit,
     onQuickStatus: (MediaItem, TrackingStatus) -> Unit,
     onQuickAddTier: (MediaItem) -> Unit
@@ -167,20 +173,42 @@ fun DiscoverScreen(
                         )
                     }
 
-                    IconButton(
-                        onClick = onOpenFriends,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ext.elevatedSurface)
-                            .border(1.dp, ext.borderSubtle, CircleShape)
-                            .testTag("discover_friends_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Group,
-                            contentDescription = s.friendsTitle,
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val guideDesc = when (s.language) {
+                            AppLanguage.TR -> "Kullanım Rehberi"
+                            AppLanguage.EN -> "App Guide"
+                            AppLanguage.DE -> "App-Guide"
+                        }
+                        IconButton(
+                            onClick = onStartGuide,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ext.elevatedSurface)
+                                .border(1.dp, ext.borderSubtle, CircleShape)
+                                .testTag("discover_guide_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                contentDescription = guideDesc,
+                                tint = ext.accentBright
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenFriends,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ext.elevatedSurface)
+                                .border(1.dp, ext.borderSubtle, CircleShape)
+                                .testTag("discover_friends_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Group,
+                                contentDescription = s.friendsTitle,
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     }
                 }
 
@@ -325,6 +353,112 @@ fun DiscoverScreen(
                                     .clip(CircleShape)
                                     .background(dotColor)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Taste Galaxy Spotlight Banner
+        item(key = "discover_taste_galaxy_banner") {
+            val lang = s.language
+            val badgeText = when (lang) {
+                AppLanguage.TR -> "YENİ • ZEVK GALAKSİSİ"
+                AppLanguage.EN -> "NEW • TASTE GALAXY"
+                AppLanguage.DE -> "NEU • GESCHMACKS-GALAXIE"
+            }
+            val headlineText = when (lang) {
+                AppLanguage.TR -> "Arşivin 2B Yıldız Haritası"
+                AppLanguage.EN -> "Your Archive in 2D Star Space"
+                AppLanguage.DE -> "Dein Archiv als 2D-Sternenkarte"
+            }
+            val subText = when (lang) {
+                AppLanguage.TR -> "Ton × Tempo haritanı arkadaşlarınla üst üste bindir, keşfetmediğin adaları gör ve paylaş."
+                AppLanguage.EN -> "Overlay your Tone × Pace map with friends to uncover uncharted islands & share."
+                AppLanguage.DE -> "Überlagere deine Ton × Tempo-Karte mit Freunden & entdecke neue Inseln."
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF0A0919), Color(0xFF1B1445), Color(0xFF092238))
+                        )
+                    )
+                    .border(1.dp, Color(0xFF8B6EFF).copy(alpha = 0.44f), RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenGalaxy)
+                    .padding(16.dp)
+                    .testTag("discover_open_galaxy_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = Color(0xFF5EEAD4)
+                        )
+                        Text(
+                            text = headlineText,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = subText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFC6CAE8),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    // Miniature live Taste Galaxy star-map preview
+                    Box(
+                        modifier = Modifier
+                            .size(66.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF06060F))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(Color(0xFF8B6EFF).copy(alpha = 0.45f), Color.Transparent),
+                                    center = Offset(w * 0.34f, h * 0.44f),
+                                    radius = w * 0.42f
+                                ),
+                                radius = w * 0.42f,
+                                center = Offset(w * 0.34f, h * 0.44f)
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(Color(0xFF22D3EE).copy(alpha = 0.42f), Color.Transparent),
+                                    center = Offset(w * 0.72f, h * 0.56f),
+                                    radius = w * 0.38f
+                                ),
+                                radius = w * 0.38f,
+                                center = Offset(w * 0.72f, h * 0.56f)
+                            )
+                            drawLine(Color(0x778B6EFF), Offset(w * 0.20f, h * 0.30f), Offset(w * 0.48f, h * 0.52f), strokeWidth = 1.dp.toPx())
+                            drawLine(Color(0x88FFC857), Offset(w * 0.48f, h * 0.52f), Offset(w * 0.32f, h * 0.72f), strokeWidth = 1.dp.toPx())
+                            drawLine(Color(0x8822D3EE), Offset(w * 0.48f, h * 0.52f), Offset(w * 0.78f, h * 0.32f), strokeWidth = 1.dp.toPx())
+                            drawLine(Color(0x8822D3EE), Offset(w * 0.78f, h * 0.32f), Offset(w * 0.80f, h * 0.72f), strokeWidth = 1.dp.toPx())
+
+                            drawCircle(Color(0xFF8B6EFF), radius = 2.6.dp.toPx(), center = Offset(w * 0.20f, h * 0.30f))
+                            drawCircle(Color(0xFF8B6EFF), radius = 2.2.dp.toPx(), center = Offset(w * 0.32f, h * 0.72f))
+                            drawCircle(StarGold, radius = 3.4.dp.toPx(), center = Offset(w * 0.48f, h * 0.52f))
+                            drawCircle(Color.White, radius = 1.4.dp.toPx(), center = Offset(w * 0.48f, h * 0.52f))
+                            drawCircle(Color(0xFF22D3EE), radius = 2.8.dp.toPx(), center = Offset(w * 0.78f, h * 0.32f))
+                            drawCircle(Color(0xFF22D3EE), radius = 2.3.dp.toPx(), center = Offset(w * 0.80f, h * 0.72f))
                         }
                     }
                 }

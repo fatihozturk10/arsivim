@@ -49,10 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -78,6 +81,7 @@ fun FloatingGlassNavBar(
     visible: Boolean,
     onSelectTab: (MainTab) -> Unit,
     onQuickAddClick: () -> Unit,
+    onReportAnchor: (String, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val ext = LocalArsivimColors.current
@@ -122,13 +126,17 @@ fun FloatingGlassNavBar(
                     tab = MainTab.DISCOVER,
                     selected = selectedTab == MainTab.DISCOVER,
                     onClick = { onSelectTab(MainTab.DISCOVER) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_DISCOVER, it.boundsInRoot()) }
                 )
                 NavTabItem(
                     tab = MainTab.SEARCH,
                     selected = selectedTab == MainTab.SEARCH,
                     onClick = { onSelectTab(MainTab.SEARCH) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_SEARCH, it.boundsInRoot()) }
                 )
 
                 // Center glowing "+" Quick Add button with tactile press spring
@@ -141,6 +149,7 @@ fun FloatingGlassNavBar(
                 )
                 Box(
                     modifier = Modifier
+                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.QUICK_ADD, it.boundsInRoot()) }
                         .scale(addScale)
                         .size(50.dp)
                         .shadow(14.dp, CircleShape, ambientColor = ElectricViolet, spotColor = ElectricViolet)
@@ -173,13 +182,17 @@ fun FloatingGlassNavBar(
                     tab = MainTab.TIER_LIST,
                     selected = selectedTab == MainTab.TIER_LIST,
                     onClick = { onSelectTab(MainTab.TIER_LIST) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_TIER_LIST, it.boundsInRoot()) }
                 )
                 NavTabItem(
                     tab = MainTab.PROFILE,
                     selected = selectedTab == MainTab.PROFILE,
                     onClick = { onSelectTab(MainTab.PROFILE) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_PROFILE, it.boundsInRoot()) }
                 )
             }
         }

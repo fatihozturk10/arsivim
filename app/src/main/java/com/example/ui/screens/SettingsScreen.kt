@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onBack: () -> Unit,
     onReplayIntro: () -> Unit = {},
+    onReplayTour: () -> Unit = {},
     onUpdateSettings: (
         theme: ThemePreference,
         visibility: ProfileVisibility,
@@ -428,6 +430,50 @@ fun SettingsScreen(
                             colors = SwitchDefaults.colors(checkedTrackColor = ElectricViolet)
                         )
                     }
+                }
+            }
+        }
+
+        // Replay Interactive Usage Guide
+        item(key = "replay_tour_section") {
+            val tourTitle = when (s.language) {
+                AppLanguage.TR -> "Hızlı Kullanım Rehberi"
+                AppLanguage.EN -> "Interactive App Guide"
+                AppLanguage.DE -> "Schnellstart-Guide"
+            }
+            val tourSub = when (s.language) {
+                AppLanguage.TR -> "Uygulamanın tüm butonlarını adım adım canlı olarak öğren."
+                AppLanguage.EN -> "Step-by-step live walkthrough of every key feature."
+                AppLanguage.DE -> "Schritt-für-Schritt-Tour durch alle wichtigen Funktionen."
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onReplayTour()
+                    }
+                    .testTag("settings_replay_tour_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = ext.accentBright)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(tourTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(tourSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

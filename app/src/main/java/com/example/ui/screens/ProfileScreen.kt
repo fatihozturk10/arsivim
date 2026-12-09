@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -77,6 +78,7 @@ import com.example.data.UserProfile
 import com.example.ui.StatsSummary
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.PosterCard
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedTitle
 import com.example.ui.theme.ElectricViolet
@@ -105,6 +107,7 @@ fun ProfileScreen(
     onOpenFriends: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenYearRecap: () -> Unit,
+    onOpenGalaxy: () -> Unit = {},
     onOpenMedia: (MediaItem) -> Unit,
     onOpenTierTab: () -> Unit,
     onQuickStatus: (MediaItem, TrackingStatus) -> Unit = { _, _ -> },
@@ -163,25 +166,62 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            color = ElectricViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .border(1.dp, ext.accentBright.copy(alpha = 0.45f), CircleShape)
-                                .clickable(onClick = onOpenYearRecap)
-                                .testTag("profile_year_recap_pill")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                color = ElectricViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .border(1.dp, ext.accentBright.copy(alpha = 0.45f), CircleShape)
+                                    .clickable(onClick = onOpenYearRecap)
+                                    .testTag("profile_year_recap_pill")
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.accentBright, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = s.yearRecapPill,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = ext.accentBright
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ext.accentBright, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = s.yearRecapPill,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = ext.accentBright
+                                    )
+                                }
+                            }
+
+                            val galaxyPillLabel = when (s.language) {
+                                AppLanguage.TR -> "Galaksi"
+                                AppLanguage.EN -> "Galaxy"
+                                AppLanguage.DE -> "Galaxie"
+                            }
+                            Surface(
+                                color = Color(0xFF22D3EE).copy(alpha = if (ext.isDark) 0.16f else 0.12f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.5f), CircleShape)
+                                    .clickable(onClick = onOpenGalaxy)
+                                    .testTag("profile_galaxy_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Explore,
+                                        contentDescription = galaxyPillLabel,
+                                        tint = if (ext.isDark) Color(0xFF22D3EE) else Color(0xFF0E7490),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = galaxyPillLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (ext.isDark) Color(0xFF67E8F9) else Color(0xFF0E7490)
+                                    )
+                                }
                             }
                         }
 
@@ -547,6 +587,7 @@ fun ProfileScreen(
                     StatsDashboardContent(
                         stats = stats,
                         onOpenYearRecap = onOpenYearRecap,
+                        onOpenGalaxy = onOpenGalaxy,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }

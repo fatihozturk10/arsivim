@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -64,16 +66,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,8 +109,12 @@ import com.example.ui.theme.StatusWishlist
 import com.example.ui.theme.TierAColor
 import com.example.ui.theme.TierBColor
 import com.example.ui.theme.TierSColor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.absoluteValue
+import kotlin.math.sin
 
 private data class IntroSlideMeta(
     val eyebrow: String,
@@ -410,7 +421,8 @@ fun IntroShowcaseScreen(
                         when (page) {
                             0 -> PosterTriptychStage(
                                 posters = showcasePosters,
-                                pageOffset = pageOffset
+                                pageOffset = pageOffset,
+                                isActive = pagerState.currentPage == 0
                             )
                             1 -> MiniTierListStage(
                                 posters = showcasePosters,
@@ -625,170 +637,294 @@ fun IntroShowcaseScreen(
 }
 
 /**
- * Slide 0 Stage: 3D-Fanned Official Poster Triptych with Floating Levitating Telemetry Pills
+ * Slide 0 Stage: Auto-Cycling 3D Fanned Poster Carousel with Holographic Sheen & Reactive Telemetry Pills
  */
 @Composable
 private fun PosterTriptychStage(
     posters: List<MediaItem>,
-    pageOffset: Float
+    pageOffset: Float,
+    isActive: Boolean
 ) {
     val s = appStrings()
-    val infinite = rememberInfiniteTransition(label = "triptych_float")
+    val haptic = LocalHapticFeedback.current
+
+    val trio = remember(posters) {
+        val p0 = posters.getOrNull(0)
+        val p1 = posters.getOrNull(1) ?: p0
+        val p2 = posters.getOrNull(2) ?: p0
+        listOfNotNull(p0, p1, p2)
+    }
+    if (trio.isEmpty()) return
+
+    var activeIndex by remember { mutableIntStateOf(0) }
+
+    // Continuously rotate cards around the 3D fan while on Slide 0
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
+        while (true) {
+            delay(2600L)
+            activeIndex = (activeIndex + 1) % trio.size
+        }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "triptych_motion")
     val floatY by infinite.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
+        initialValue = -7f,
+        targetValue = 7f,
         animationSpec = infiniteRepeatable(
             animation = tween(2600, easing = EaseInOutSine),
             repeatMode = RepeatMode.Reverse
         ),
         label = "float_y"
     )
+    val sheenProgress by infinite.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "card_sheen"
+    )
 
-    val centerPoster = posters.getOrNull(0) ?: return
-    val leftPoster = posters.getOrNull(1) ?: centerPoster
-    val rightPoster = posters.getOrNull(2) ?: centerPoster
+    val frontItem = trio[activeIndex % trio.size]
+    val frontStatusLabel = when (frontItem.type) {
+        MediaType.GAME -> s.statusCompletedGame
+        MediaType.MOVIE, MediaType.SERIES -> s.statusCompletedWatch
+    }
+    val frontHoursLabel = when (frontItem.type) {
+        MediaType.GAME -> "142 ${s.hourShort}"
+        MediaType.MOVIE -> "2.8 ${s.hourShort}"
+        MediaType.SERIES -> "62 ${s.hourShort}"
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(330.dp),
+            .height(336.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Left tilted poster
-        Box(
-            modifier = Modifier
-                .offset(x = (-82).dp, y = 16.dp)
-                .width(126.dp)
-                .aspectRatio(2f / 3f)
-                .graphicsLayer {
-                    rotationZ = -11f - (pageOffset * 6f)
-                    translationX = -pageOffset * 28f
-                    alpha = 0.88f
-                }
-                .shadow(16.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-        ) {
-            PosterArtwork(item = leftPoster, modifier = Modifier.fillMaxSize())
-        }
+        // Render all 3 cards with spring-animated slot transitions (Left <-> Center <-> Right)
+        trio.forEachIndexed { idx, item ->
+            // Slot: 0 = Center Hero, 1 = Right Wing, 2 = Left Wing
+            val slot = (idx - activeIndex + trio.size) % trio.size
+            val isFront = slot == 0
 
-        // Right tilted poster
-        Box(
-            modifier = Modifier
-                .offset(x = 82.dp, y = 20.dp)
-                .width(126.dp)
-                .aspectRatio(2f / 3f)
-                .graphicsLayer {
-                    rotationZ = 11f - (pageOffset * 6f)
-                    translationX = -pageOffset * 18f
-                    alpha = 0.88f
-                }
-                .shadow(16.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
-        ) {
-            PosterArtwork(item = rightPoster, modifier = Modifier.fillMaxSize())
-        }
+            val targetOffsetX = when (slot) {
+                0 -> 0.dp
+                1 -> 88.dp
+                else -> (-88).dp
+            }
+            val targetOffsetY = when (slot) {
+                0 -> (-8).dp
+                1 -> 18.dp
+                else -> 16.dp
+            }
+            val targetRotation = when (slot) {
+                0 -> 0f
+                1 -> 12f
+                else -> -12f
+            }
+            val targetScale = if (isFront) 1f else 0.80f
+            val targetAlpha = if (isFront) 1f else 0.84f
 
-        // Center Hero Poster with Electric Violet Aura
-        Box(
-            modifier = Modifier
-                .zIndex(2f)
-                .offset(y = (-6).dp)
-                .width(156.dp)
-                .aspectRatio(2f / 3f)
-                .graphicsLayer {
-                    translationY = floatY * 0.5f
-                }
-                .shadow(
-                    elevation = 28.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = ElectricViolet,
-                    spotColor = ElectricViolet
-                )
-                .clip(RoundedCornerShape(18.dp))
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.linearGradient(listOf(ElectricVioletBright, Color.White.copy(alpha = 0.25f))),
-                    shape = RoundedCornerShape(18.dp)
-                )
-        ) {
-            PosterArtwork(item = centerPoster, modifier = Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .align(Alignment.TopCenter)
-                    .background(StatusCompleted)
+            val animOffsetX by animateDpAsState(
+                targetValue = targetOffsetX,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessLow),
+                label = "card_x_$idx"
             )
+            val animOffsetY by animateDpAsState(
+                targetValue = targetOffsetY,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessLow),
+                label = "card_y_$idx"
+            )
+            val animRotation by animateFloatAsState(
+                targetValue = targetRotation,
+                animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessLow),
+                label = "card_rot_$idx"
+            )
+            val animScale by animateFloatAsState(
+                targetValue = targetScale,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessLow),
+                label = "card_scale_$idx"
+            )
+            val animAlpha by animateFloatAsState(
+                targetValue = targetAlpha,
+                animationSpec = tween(360),
+                label = "card_alpha_$idx"
+            )
+
+            val cardFloatDelta = when (slot) {
+                0 -> floatY * 0.75f
+                1 -> -floatY * 0.5f
+                else -> floatY * 0.45f
+            }
+            val parallaxShift = when (slot) {
+                0 -> -pageOffset * 12f
+                1 -> -pageOffset * 26f
+                else -> -pageOffset * 32f
+            }
+
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1.0f to Color(0xDD0B0B10)
-                        )
+                    .zIndex(if (isFront) 3f else if (slot == 1) 1.5f else 1f)
+                    .offset(x = animOffsetX, y = animOffsetY)
+                    .width(156.dp)
+                    .aspectRatio(2f / 3f)
+                    .graphicsLayer {
+                        scaleX = animScale
+                        scaleY = animScale
+                        rotationZ = animRotation - (pageOffset * 5f)
+                        translationX = parallaxShift
+                        translationY = cardFloatDelta
+                        alpha = animAlpha
+                    }
+                    .shadow(
+                        elevation = if (isFront) 28.dp else 14.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        ambientColor = if (isFront) ElectricViolet else Color.Black,
+                        spotColor = if (isFront) ElectricViolet else Color.Black
                     )
-            )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(
+                        width = if (isFront) 1.6.dp else 1.dp,
+                        brush = if (isFront) {
+                            Brush.linearGradient(listOf(ElectricVioletBright, Color.White.copy(alpha = 0.28f)))
+                        } else {
+                            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.08f)))
+                        },
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    .clickable {
+                        if (!isFront) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeIndex = idx
+                        }
+                    }
             ) {
-                Icon(Icons.Rounded.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(14.dp))
-                Text("9.6", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                PosterArtwork(item = item, modifier = Modifier.fillMaxSize())
+
+                if (isFront) {
+                    // Subtle diagonal holographic light sheen sweeping over front card
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cx = size.width * sheenProgress
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(cx - size.width * 0.35f, 0f),
+                                end = Offset(cx + size.width * 0.35f, size.height)
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .align(Alignment.TopCenter)
+                            .background(StatusCompleted)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.56f to Color.Transparent,
+                                1.0f to Color(0xDD0B0B10)
+                            )
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = String.format(Locale.US, "%.1f", item.communityRating),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White
+                    )
+                }
             }
         }
 
-        // Floating Glass Badge — Top Left: Completed
+        // Floating Glass Badge — Top Left: Reactive Status Pill
         Surface(
-            color = Color(0xE0141422),
+            color = Color(0xE6141422),
             shape = CircleShape,
             modifier = Modifier
-                .zIndex(3f)
+                .zIndex(5f)
                 .align(Alignment.TopStart)
-                .offset(x = 12.dp, y = 24.dp)
-                .graphicsLayer { translationY = -floatY }
+                .offset(x = 10.dp, y = 20.dp)
+                .graphicsLayer { translationY = -floatY * 0.85f }
                 .border(1.dp, StatusCompleted.copy(alpha = 0.55f), CircleShape)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusCompleted, modifier = Modifier.size(15.dp))
-                Text(s.statusCompletedGame, style = MaterialTheme.typography.labelMedium, color = Color.White)
+            AnimatedContent(
+                targetState = frontStatusLabel,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                label = "intro_status_badge"
+            ) { statusText ->
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusCompleted, modifier = Modifier.size(15.dp))
+                    Text(statusText, style = MaterialTheme.typography.labelMedium, color = Color.White)
+                }
             }
         }
 
-        // Floating Glass Badge — Bottom Right: Hours Logged
+        // Floating Glass Badge — Bottom Right: Reactive Hours Logged
         Surface(
-            color = Color(0xE0141422),
+            color = Color(0xE6141422),
             shape = CircleShape,
             modifier = Modifier
-                .zIndex(3f)
+                .zIndex(5f)
                 .align(Alignment.BottomEnd)
-                .offset(x = (-10).dp, y = (-16).dp)
-                .graphicsLayer { translationY = floatY * 0.9f }
+                .offset(x = (-8).dp, y = (-14).dp)
+                .graphicsLayer { translationY = floatY * 0.85f }
                 .border(1.dp, ElectricVioletBright.copy(alpha = 0.6f), CircleShape)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = ElectricVioletBright, modifier = Modifier.size(15.dp))
-                Text("142 ${s.hourShort}", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+            AnimatedContent(
+                targetState = frontHoursLabel,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                label = "intro_hours_badge"
+            ) { hrsText ->
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = ElectricVioletBright, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = hrsText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Slide 1 Stage: Live Mini S-A-B Tier List Studio with Floating Dragged Poster
+ * Slide 1 Stage: Live Mini S-A-B Tier List Studio with Choreographed Game Card Promotion (B -> S)
  */
 @Composable
 private fun MiniTierListStage(
@@ -796,42 +932,136 @@ private fun MiniTierListStage(
     isActive: Boolean
 ) {
     val s = appStrings()
-    val infinite = rememberInfiniteTransition(label = "tier_glide")
-    val glideProgress by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tier_glide_progress"
-    )
     val revealScale by animateFloatAsState(
         targetValue = if (isActive) 1f else 0.93f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "tier_reveal"
     )
 
-    val rowSItems = listOfNotNull(posters.getOrNull(0), posters.getOrNull(1))
-    val rowAItems = listOfNotNull(posters.getOrNull(2), posters.getOrNull(3), posters.getOrNull(4))
-    val rowBItems = listOfNotNull(posters.getOrNull(5), posters.getOrNull(6))
-    val floatingItem = posters.getOrNull(7) ?: posters.firstOrNull()
+    // Pick a dedicated Game poster to promote from B-Tier up to S-Tier (zero duplicate with static rows)
+    val gamePosters = remember(posters) { posters.filter { it.type == MediaType.GAME } }
+    val promotedGame = remember(gamePosters, posters) {
+        gamePosters.getOrNull(1) ?: gamePosters.firstOrNull() ?: posters.firstOrNull()
+    }
+    val nonPromoted = remember(posters, promotedGame) {
+        posters.filter { it.id != promotedGame?.id }
+    }
+    val rowSItems = remember(nonPromoted) { nonPromoted.take(2) }
+    val rowAItems = remember(nonPromoted) { nonPromoted.drop(2).take(3) }
+    val rowBItems = remember(nonPromoted) { nonPromoted.drop(5).take(1) }
+
+    // Choreographed B -> S animation states
+    // travelProgress: 0f = resting inside Row B Slot 2, 1f = landed inside Row S Slot 3
+    val travelProgress = remember { Animatable(0f) }
+    val liftProgress = remember { Animatable(0f) }
+    val burstProgress = remember { Animatable(0f) }
+    var isPromotedInS by remember { mutableStateOf(false) }
+    var showTouchHalo by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            travelProgress.snapTo(0f)
+            liftProgress.snapTo(0f)
+            burstProgress.snapTo(0f)
+            isPromotedInS = false
+            showTouchHalo = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            // Phase 1: Rest cleanly inside B-Tier so viewer sees starting position
+            isPromotedInS = false
+            showTouchHalo = false
+            travelProgress.snapTo(0f)
+            liftProgress.snapTo(0f)
+            burstProgress.snapTo(0f)
+            delay(850L)
+
+            // Phase 2: Finger grabs & lifts the game card out of B-Tier
+            showTouchHalo = true
+            liftProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+            delay(140L)
+
+            // Phase 3: Smooth curved glide upward from B-Tier -> A-Tier -> S-Tier
+            travelProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 980, easing = EaseInOutCubic)
+            )
+
+            // Phase 4: Release & spring snap into S-Tier with celebratory glow burst!
+            showTouchHalo = false
+            isPromotedInS = true
+            liftProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+            )
+
+            // Phase 5: Hold proudly in S-Tier so user admires the promotion
+            delay(1650L)
+
+            // Phase 6: Smooth reset back to B-Tier for next seamless loop
+            isPromotedInS = false
+            travelProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 560, easing = EaseInOutSine)
+            )
+            delay(250L)
+        }
+    }
+
+    val t = travelProgress.value
+    val lift = liftProgress.value
+    val burst = burstProgress.value
+
+    // Exact Studio geometry (all aligned inside the same container Box so offsets match pixel-for-pixel!)
+    // Card padding = 14.dp, Header height = 28.dp + 8.dp spacing = 36.dp -> Row S top at 50.dp
+    // Row height = 66.dp, Row vertical spacing = 8.dp -> Row stride = 74.dp
+    // Row S center Y = 50 + 33 = 83.dp; Row B center Y = 50 + 2*74 + 33 = 231.dp
+    // Poster tile = 38.dp x 57.dp -> Poster top inside Row S = 50 + 4.5 = 54.5.dp; Row B = 198 + 4.5 = 202.5.dp
+    // Badge width = 48.dp + 8.dp spacer -> Slot 0 X = 14 + 48 + 8 = 70.dp; stride = 38 + 6 = 44.dp
+    // Row B Slot 1 (index 1, after 1 static poster) X = 70 + 44 = 114.dp
+    // Row S Slot 2 (index 2, after 2 static posters) X = 70 + 88 = 158.dp
+    val startX = 114f
+    val endX = 158f
+    val startY = 202.5f
+    val endY = 54.5f
+
+    // Parabolic outward arc during drag so it sweeps gracefully rather than sliding mechanically straight
+    val arcBowX = sin(t * PI).toFloat() * 34f * (if (lift > 0.05f) 1f else 0.25f)
+    val cardX = startX + (endX - startX) * t + arcBowX
+    val cardY = startY + (endY - startY) * t - (lift * 4f)
+
+    val rowSHighlighted = (t > 0.62f && lift > 0.05f) || isPromotedInS
+    val rowAHighlighted = t in 0.28f..0.62f && lift > 0.2f
+    val showGhostInB = t > 0.04f || lift > 0.15f
+    val showDropTargetInS = t > 0.45f && !isPromotedInS
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(320.dp)
+            .height(292.dp)
             .graphicsLayer {
                 scaleX = revealScale
                 scaleY = revealScale
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopStart
     ) {
         Surface(
             color = Color(0xE6131320),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .height(278.dp)
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
                 .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = TierSColor)
         ) {
@@ -839,9 +1069,11 @@ private fun MiniTierListStage(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Studio Header Strip
+                // Studio Header Strip (fixed 28.dp height for pixel-exact row alignment)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -851,49 +1083,162 @@ private fun MiniTierListStage(
                         color = ElectricVioletBright
                     )
                     Surface(
-                        color = ElectricViolet.copy(alpha = 0.22f),
+                        color = if (isPromotedInS) TierSColor.copy(alpha = 0.24f) else ElectricViolet.copy(alpha = 0.22f),
                         shape = CircleShape,
-                        modifier = Modifier.border(1.dp, ElectricVioletBright.copy(alpha = 0.45f), CircleShape)
+                        modifier = Modifier.border(
+                            1.dp,
+                            if (isPromotedInS) TierSColor.copy(alpha = 0.75f) else ElectricVioletBright.copy(alpha = 0.45f),
+                            CircleShape
+                        )
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.IosShare, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
-                            Text(s.introExportReady, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = Color.White)
+                            Icon(
+                                imageVector = if (isPromotedInS) Icons.Rounded.AutoAwesome else Icons.Rounded.IosShare,
+                                contentDescription = null,
+                                tint = if (isPromotedInS) StarGold else Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = if (isPromotedInS) "B → S ★" else s.introExportReady,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (isPromotedInS) StarGold else Color.White
+                            )
                         }
                     }
                 }
 
-                IntroTierRowPreview(label = "S", color = TierSColor, items = rowSItems, highlighted = glideProgress > 0.55f)
-                IntroTierRowPreview(label = "A", color = TierAColor, items = rowAItems, highlighted = false)
-                IntroTierRowPreview(label = "B", color = TierBColor, items = rowBItems, highlighted = false)
+                IntroTierRowPreview(
+                    label = "S",
+                    color = TierSColor,
+                    items = rowSItems,
+                    highlighted = rowSHighlighted,
+                    showDashedSlot = showDropTargetInS,
+                    dashedSlotColor = TierSColor
+                )
+                IntroTierRowPreview(
+                    label = "A",
+                    color = TierAColor,
+                    items = rowAItems,
+                    highlighted = rowAHighlighted,
+                    showDashedSlot = false,
+                    dashedSlotColor = TierAColor
+                )
+                IntroTierRowPreview(
+                    label = "B",
+                    color = TierBColor,
+                    items = rowBItems,
+                    highlighted = false,
+                    showDashedSlot = showGhostInB,
+                    dashedSlotColor = TierBColor.copy(alpha = 0.65f)
+                )
             }
         }
 
-        // Animated Floating Poster Card gliding into S-Tier!
-        if (floatingItem != null) {
+        // Subtle curved trajectory guide arc drawn while dragging from B -> S
+        if (lift > 0.15f && t > 0.02f) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(278.dp)
+                    .zIndex(3f)
+            ) {
+                val startPt = Offset((startX + 19f).dp.toPx(), (startY + 28f).dp.toPx())
+                val curPt = Offset((cardX + 19f).dp.toPx(), (cardY + 28f).dp.toPx())
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(TierSColor.copy(alpha = 0.65f * lift), TierBColor.copy(alpha = 0.15f * lift)),
+                        startY = curPt.y,
+                        endY = startPt.y
+                    ),
+                    start = startPt,
+                    end = curPt,
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                )
+            }
+        }
+
+        // Celebratory golden-crimson ring burst upon landing in S-Tier!
+        if (isPromotedInS && burst < 0.98f) {
+            Canvas(
+                modifier = Modifier
+                    .zIndex(4f)
+                    .offset(x = (endX - 18f).dp, y = (endY - 12f).dp)
+                    .size(74.dp)
+            ) {
+                val radius = size.minDimension * (0.28f + burst * 0.42f)
+                val alpha = (1f - burst).coerceIn(0f, 1f)
+                drawCircle(
+                    color = StarGold.copy(alpha = alpha * 0.85f),
+                    radius = radius,
+                    style = Stroke(width = (3.dp.toPx() * (1f - burst * 0.6f)))
+                )
+                drawCircle(
+                    color = TierSColor.copy(alpha = alpha * 0.6f),
+                    radius = radius * 0.72f,
+                    style = Stroke(width = 1.8.dp.toPx())
+                )
+            }
+        }
+
+        // Animated Game Poster Card gliding from B-Tier Slot -> S-Tier Slot!
+        if (promotedGame != null) {
+            val activeBorderColor = when {
+                isPromotedInS || t > 0.65f -> TierSColor
+                lift > 0.15f -> StarGold
+                else -> TierBColor.copy(alpha = 0.85f)
+            }
             Box(
                 modifier = Modifier
-                    .zIndex(5f)
-                    .align(Alignment.TopEnd)
-                    .offset(
-                        x = (-22 - glideProgress * 26).dp,
-                        y = (68 - glideProgress * 10).dp
-                    )
-                    .width(50.dp)
+                    .zIndex(6f)
+                    .offset(x = cardX.dp, y = cardY.dp)
+                    .width(38.dp)
                     .aspectRatio(2f / 3f)
                     .graphicsLayer {
-                        rotationZ = 7f - (glideProgress * 9f)
-                        scaleX = 1.08f - (glideProgress * 0.06f)
-                        scaleY = 1.08f - (glideProgress * 0.06f)
+                        val dragScale = 1f + (lift * 0.24f)
+                        scaleX = dragScale
+                        scaleY = dragScale
+                        rotationZ = (-7f * lift) + (sin(t * PI).toFloat() * 10f * lift)
                     }
-                    .shadow(18.dp, RoundedCornerShape(10.dp), ambientColor = TierSColor, spotColor = TierSColor)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(2.dp, TierSColor, RoundedCornerShape(10.dp))
+                    .shadow(
+                        elevation = (4f + lift * 20f).dp,
+                        shape = RoundedCornerShape(7.dp),
+                        ambientColor = activeBorderColor,
+                        spotColor = activeBorderColor
+                    )
+                    .clip(RoundedCornerShape(7.dp))
+                    .border(
+                        width = if (lift > 0.1f || isPromotedInS) 1.8.dp else 1.2.dp,
+                        color = activeBorderColor,
+                        shape = RoundedCornerShape(7.dp)
+                    )
             ) {
-                PosterArtwork(item = floatingItem, modifier = Modifier.fillMaxSize())
+                PosterArtwork(item = promotedGame, modifier = Modifier.fillMaxSize())
+
+                // Subtle touch-drag ripple halo while finger is holding the card
+                if (showTouchHalo) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.28f * lift),
+                            radius = size.minDimension * 0.42f,
+                            center = Offset(size.width * 0.55f, size.height * 0.62f)
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.75f * lift),
+                            radius = size.minDimension * 0.24f,
+                            center = Offset(size.width * 0.55f, size.height * 0.62f),
+                            style = Stroke(width = 1.6.dp.toPx())
+                        )
+                    }
+                }
             }
         }
     }
@@ -904,17 +1249,30 @@ private fun IntroTierRowPreview(
     label: String,
     color: Color,
     items: List<MediaItem>,
-    highlighted: Boolean
+    highlighted: Boolean,
+    showDashedSlot: Boolean = false,
+    dashedSlotColor: Color = color
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (highlighted) color.copy(alpha = 0.20f) else Color(0xFF1A1A2B),
+        animationSpec = tween(220),
+        label = "tier_row_bg_$label"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (highlighted) color else Color.White.copy(alpha = 0.07f),
+        animationSpec = tween(220),
+        label = "tier_row_border_$label"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(66.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (highlighted) color.copy(alpha = 0.16f) else Color(0xFF1A1A2B))
+            .background(bgColor)
             .border(
                 width = if (highlighted) 1.5.dp else 1.dp,
-                color = if (highlighted) color else Color.White.copy(alpha = 0.07f),
+                color = borderColor,
                 shape = RoundedCornerShape(12.dp)
             ),
         verticalAlignment = Alignment.CenterVertically
@@ -933,7 +1291,10 @@ private fun IntroTierRowPreview(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             items.forEach { item ->
                 PosterArtwork(
                     item = item,
@@ -942,6 +1303,26 @@ private fun IntroTierRowPreview(
                         .aspectRatio(2f / 3f)
                         .clip(RoundedCornerShape(6.dp))
                 )
+            }
+            if (showDashedSlot) {
+                Canvas(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .aspectRatio(2f / 3f)
+                ) {
+                    drawRoundRect(
+                        color = dashedSlotColor.copy(alpha = 0.14f),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = dashedSlotColor.copy(alpha = 0.85f),
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                        style = Stroke(
+                            width = 1.4.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        )
+                    )
+                }
             }
         }
     }
