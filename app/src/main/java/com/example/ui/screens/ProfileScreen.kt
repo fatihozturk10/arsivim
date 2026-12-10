@@ -27,12 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
@@ -70,20 +72,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CatalogData
 import com.example.data.MediaItem
+import com.example.data.MediaPlatform
 import com.example.data.MediaType
+import com.example.data.SteamLinkedAccount
 import com.example.data.TierListDoc
 import com.example.data.TrackingStatus
 import com.example.data.UserMediaEntry
 import com.example.data.UserProfile
 import com.example.ui.StatsSummary
+import com.example.ui.components.HolographicStyle
+import com.example.ui.components.HolographicTiltCard
+import com.example.ui.components.LocalPosterMorphController
+import com.example.ui.components.PlatformBrandLogo
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.PosterCard
+import com.example.ui.components.trackPosterMorphSource
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedTitle
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.LocalArsivimColors
 import com.example.ui.theme.StarGold
+import com.example.ui.theme.StatusCompleted
 import com.example.ui.theme.parseHexColor
 import java.util.Locale
 
@@ -104,10 +114,11 @@ fun ProfileScreen(
     stats: StatsSummary,
     friendCount: Int,
     listState: LazyListState,
+    linkedSteamAccount: SteamLinkedAccount? = null,
     onOpenFriends: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenYearRecap: () -> Unit,
-    onOpenGalaxy: () -> Unit = {},
+    onOpenSteamConnect: () -> Unit = {},
     onOpenMedia: (MediaItem) -> Unit,
     onOpenTierTab: () -> Unit,
     onQuickStatus: (MediaItem, TrackingStatus) -> Unit = { _, _ -> },
@@ -126,10 +137,14 @@ fun ProfileScreen(
         CatalogData.avatarPaletteHex[profile.avatarIndex.toInt().coerceIn(0, CatalogData.avatarPaletteHex.lastIndex)]
     )
 
-    val favItems = remember(profile.favoriteItemIds, catalogById) {
-        val explicit = profile.favoriteItemIds.mapNotNull { catalogById[it] }
-        if (explicit.size >= 4) explicit.take(4)
-        else (explicit + catalog.filterNot { it.id in profile.favoriteItemIds }).take(4)
+    val favItems = remember(profile.favoriteItemIds, catalogById, libraryByMediaId) {
+        profile.favoriteItemIds
+            .distinct()
+            .filter { it in libraryByMediaId }
+            .mapNotNull { id ->
+                catalogById[id] ?: libraryByMediaId[id]?.toMediaItem()
+            }
+            .take(4)
     }
 
     val animGameHours by animateIntAsState(targetValue = stats.gameHours, animationSpec = tween(700), label = "game_hrs")
@@ -188,38 +203,6 @@ fun ProfileScreen(
                                         text = s.yearRecapPill,
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = ext.accentBright
-                                    )
-                                }
-                            }
-
-                            val galaxyPillLabel = when (s.language) {
-                                AppLanguage.TR -> "Galaksi"
-                                AppLanguage.EN -> "Galaxy"
-                                AppLanguage.DE -> "Galaxie"
-                            }
-                            Surface(
-                                color = Color(0xFF22D3EE).copy(alpha = if (ext.isDark) 0.16f else 0.12f),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.5f), CircleShape)
-                                    .clickable(onClick = onOpenGalaxy)
-                                    .testTag("profile_galaxy_pill")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Explore,
-                                        contentDescription = galaxyPillLabel,
-                                        tint = if (ext.isDark) Color(0xFF22D3EE) else Color(0xFF0E7490),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = galaxyPillLabel,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (ext.isDark) Color(0xFF67E8F9) else Color(0xFF0E7490)
                                     )
                                 }
                             }
@@ -387,16 +370,27 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val morph = LocalPosterMorphController.current
                     favItems.forEachIndexed { idx, item ->
                         val favShape = RoundedCornerShape(12.dp)
-                        Box(
+                        val favSlotKey = remember(idx, item.id) { "fav4_${idx}_${item.id}" }
+                        HolographicTiltCard(
+                            shape = favShape,
+                            cornerRadius = 12.dp,
+                            style = HolographicStyle.COLLECTOR_GOLD,
+                            accentColor = StarGold,
+                            maxTiltDegrees = 11f,
+                            foilIntensity = 1.05f,
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(2f / 3f)
-                                .shadow(6.dp, favShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                                .clip(favShape)
-                                .border(1.dp, ext.borderSubtle, favShape)
-                                .clickable { onOpenMedia(item) }
+                                .trackPosterMorphSource(favSlotKey)
+                                .shadow(8.dp, favShape, ambientColor = StarGold.copy(alpha = 0.30f), spotColor = Color.Black.copy(alpha = 0.35f))
+                                .border(1.dp, StarGold.copy(alpha = 0.45f), favShape)
+                                .clickable {
+                                    morph.prepareOpen(item = item, slotKey = favSlotKey, sourceCornerRadiusDp = 12f)
+                                    onOpenMedia(item)
+                                }
                                 .testTag("fav4_poster_${item.id}")
                         ) {
                             PosterArtwork(item = item, modifier = Modifier.fillMaxSize())
@@ -406,7 +400,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(5.dp)
-                                    .border(0.75.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                                    .border(0.75.dp, StarGold.copy(alpha = 0.55f), CircleShape)
                             ) {
                                 Text(
                                     text = "#${idx + 1}",
@@ -415,7 +409,7 @@ fun ProfileScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = Color.White,
+                                    color = StarGold,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
@@ -438,6 +432,38 @@ fun ProfileScreen(
                             }
                         }
                     }
+                    repeat((4 - favItems.size).coerceAtLeast(0)) { emptyOffset ->
+                        val slotNum = favItems.size + emptyOffset + 1
+                        val emptyShape = RoundedCornerShape(12.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(2f / 3f)
+                                .clip(emptyShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, ext.borderSubtle, emptyShape)
+                                .clickable { showEditDialog = true }
+                                .testTag("fav4_empty_slot_$slotNum")
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = s.edit,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "#$slotNum",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -453,7 +479,7 @@ fun ProfileScreen(
                     val active = selectedTab == tab
                     val tabBg by animateColorAsState(
                         targetValue = if (active) ElectricViolet else MaterialTheme.colorScheme.surface,
-                        animationSpec = tween(200),
+                        animationSpec = tween(220),
                         label = "profile_tab_bg"
                     )
                     val tabLabel = when (tab) {
@@ -467,7 +493,7 @@ fun ProfileScreen(
                         color = tabBg,
                         shape = CircleShape,
                         modifier = Modifier
-                            .border(1.dp, if (active) ext.accentBright else ext.borderSubtle, CircleShape)
+                            .border(1.dp, if (active) ElectricViolet else ext.borderSubtle, CircleShape)
                             .clickable {
                                 if (!active) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -493,6 +519,120 @@ fun ProfileScreen(
         // Tab Body
         when (selectedTab) {
             ProfileTab.GAMES, ProfileTab.MOVIES, ProfileTab.SERIES -> {
+                if (selectedTab == ProfileTab.GAMES) {
+                    item(key = "steam_sync_banner") {
+                        val isLinked = linkedSteamAccount != null
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFF1B2838).copy(alpha = if (ext.isDark) 0.92f else 0.96f),
+                                            Color(0xFF1E2942),
+                                            ElectricViolet.copy(alpha = 0.32f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, Color(0xFF66C0F4).copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenSteamConnect()
+                                }
+                                .testTag("profile_steam_sync_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PlatformBrandLogo(
+                                    platform = MediaPlatform.STEAM,
+                                    size = 34.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isLinked) {
+                                            "Steam • ${linkedSteamAccount!!.personaName}"
+                                        } else {
+                                            when (s.language) {
+                                                AppLanguage.TR -> "Steam'i Bağla & Oyunları Çek"
+                                                AppLanguage.EN -> "Connect Steam & Pull Games"
+                                                AppLanguage.DE -> "Steam verbinden & Spiele laden"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isLinked) {
+                                            when (s.language) {
+                                                AppLanguage.TR -> "${linkedSteamAccount!!.syncedGamesCount} oyun eşitlendi • Yenilemek için dokun"
+                                                AppLanguage.EN -> "${linkedSteamAccount!!.syncedGamesCount} games synced • Tap to refresh"
+                                                AppLanguage.DE -> "${linkedSteamAccount!!.syncedGamesCount} Spiele • Tippen zum Aktualisieren"
+                                            }
+                                        } else {
+                                            when (s.language) {
+                                                AppLanguage.TR -> "Kütüphanendeki oyunları ve süreleri otomatik aktar"
+                                                AppLanguage.EN -> "Auto-import your Steam library & playtime"
+                                                AppLanguage.DE -> "Importiere Spiele & Spielzeiten automatisch"
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF66C0F4).copy(alpha = 0.92f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = if (isLinked) StatusCompleted.copy(alpha = 0.22f) else Color(0xFF66C0F4).copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (isLinked) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = StatusCompleted,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isLinked) {
+                                                when (s.language) {
+                                                    AppLanguage.TR -> "Yenile"
+                                                    AppLanguage.EN -> "Sync"
+                                                    AppLanguage.DE -> "Sync"
+                                                }
+                                            } else {
+                                                when (s.language) {
+                                                    AppLanguage.TR -> "Bağla"
+                                                    AppLanguage.EN -> "Link"
+                                                    AppLanguage.DE -> "Start"
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isLinked) StatusCompleted else Color(0xFF66C0F4)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 val targetType = when (selectedTab) {
                     ProfileTab.GAMES -> MediaType.GAME
                     ProfileTab.MOVIES -> MediaType.MOVIE
@@ -516,19 +656,7 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             rows[rowIdx].forEach { entry ->
-                                val item = catalogById[entry.mediaId] ?: MediaItem(
-                                    id = entry.mediaId,
-                                    title = entry.mediaTitle,
-                                    type = entry.parsedType,
-                                    year = entry.year.toInt(),
-                                    genres = entry.genres,
-                                    communityRating = entry.rating,
-                                    ratingCountLabel = "",
-                                    creatorOrStudio = "",
-                                    synopsisTr = entry.review,
-                                    defaultRuntimeMinutes = entry.minutesSpent.toInt(),
-                                    posterKey = entry.posterKey
-                                )
+                                val item = catalogById[entry.mediaId] ?: entry.toMediaItem()
                                 PosterCard(
                                     item = item,
                                     userEntry = libraryByMediaId[item.id],
@@ -587,7 +715,6 @@ fun ProfileScreen(
                     StatsDashboardContent(
                         stats = stats,
                         onOpenYearRecap = onOpenYearRecap,
-                        onOpenGalaxy = onOpenGalaxy,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
@@ -596,12 +723,22 @@ fun ProfileScreen(
     }
 
     if (showEditDialog) {
+        val archivedCandidates = remember(library, catalogById) {
+            library
+                .sortedWith(
+                    compareByDescending<UserMediaEntry> { it.rating }
+                        .thenByDescending { it.minutesSpent }
+                )
+                .map { catalogById[it.mediaId] ?: it.toMediaItem() }
+                .distinctBy { it.id }
+        }
         EditProfileDialog(
             profile = profile,
-            catalog = catalog,
+            archivedItems = archivedCandidates,
             onDismiss = { showEditDialog = false },
             onSave = { name, handle, bio, avatarIdx, favs ->
-                onUpdateProfile(name, handle, bio, avatarIdx, favs)
+                val validIds = archivedCandidates.mapTo(hashSetOf()) { it.id }
+                onUpdateProfile(name, handle, bio, avatarIdx, favs.filter { it in validIds }.take(4))
                 showEditDialog = false
             }
         )
@@ -697,16 +834,30 @@ private fun ProfileEmptyStateCard(title: String, subtitle: String) {
 @Composable
 private fun EditProfileDialog(
     profile: UserProfile,
-    catalog: List<MediaItem>,
+    archivedItems: List<MediaItem>,
     onDismiss: () -> Unit,
     onSave: (String, String, String, Long, List<String>) -> Unit
 ) {
     val s = appStrings()
+    val archivedIdSet = remember(archivedItems) { archivedItems.mapTo(hashSetOf()) { it.id } }
     var name by remember { mutableStateOf(profile.displayName) }
     var handle by remember { mutableStateOf(profile.username) }
     var bio by remember { mutableStateOf(profile.bio) }
     var avatarIdx by remember { mutableLongStateOf(profile.avatarIndex) }
-    val favs = remember { mutableStateListOf<String>().apply { addAll(profile.favoriteItemIds) } }
+    var favSearchQuery by remember { mutableStateOf("") }
+    val favs = remember(archivedIdSet) {
+        mutableStateListOf<String>().apply {
+            addAll(profile.favoriteItemIds.distinct().filter { it in archivedIdSet }.take(4))
+        }
+    }
+    val filteredArchived = remember(archivedItems, favSearchQuery, s) {
+        val q = favSearchQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) archivedItems
+        else archivedItems.filter {
+            it.title.lowercase(Locale.ROOT).contains(q) ||
+                it.localizedTitle(s).lowercase(Locale.ROOT).contains(q)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -736,23 +887,53 @@ private fun EditProfileDialog(
                 }
 
                 Text("${s.favFourShowcase} (${favs.size}/4)", style = MaterialTheme.typography.labelMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(catalog.take(12), key = { it.id }) { item ->
-                        val picked = item.id in favs
-                        Surface(
-                            color = if (picked) ElectricViolet else LocalArsivimColors.current.elevatedSurface,
-                            shape = CircleShape,
-                            modifier = Modifier.clickable {
-                                if (picked) favs.remove(item.id)
-                                else if (favs.size < 4) favs.add(item.id)
+                if (archivedItems.isEmpty()) {
+                    Text(
+                        text = when (s.language) {
+                            AppLanguage.TR -> "4'lü vitrine sadece arşivindeki yapımlar eklenebilir. Önce arşivine yapım ekle."
+                            AppLanguage.EN -> "Only titles in your archive can be added to the Top 4 showcase. Add titles to your archive first."
+                            AppLanguage.DE -> "Nur Titel aus deinem Archiv können in die Top-4-Vitrine. Füge zuerst Titel hinzu."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    if (archivedItems.size > 6) {
+                        OutlinedTextField(
+                            value = favSearchQuery,
+                            onValueChange = { favSearchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = when (s.language) {
+                                        AppLanguage.TR -> "Arşivinde ara..."
+                                        AppLanguage.EN -> "Search your archive..."
+                                        AppLanguage.DE -> "Im Archiv suchen..."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filteredArchived, key = { it.id }) { item ->
+                            val picked = item.id in favs
+                            Surface(
+                                color = if (picked) ElectricViolet else LocalArsivimColors.current.elevatedSurface,
+                                shape = CircleShape,
+                                modifier = Modifier.clickable {
+                                    if (picked) favs.remove(item.id)
+                                    else if (favs.size < 4) favs.add(item.id)
+                                }
+                            ) {
+                                Text(
+                                    text = item.localizedTitle(s),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (picked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
                             }
-                        ) {
-                            Text(
-                                text = item.localizedTitle(s),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (picked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
                         }
                     }
                 }

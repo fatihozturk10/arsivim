@@ -83,7 +83,11 @@ fun PosterCard(
     val haptic = LocalHapticFeedback.current
     val extColors = LocalArsivimColors.current
     val s = appStrings()
+    val morph = LocalPosterMorphController.current
     val interactionSource = remember { MutableInteractionSource() }
+    val morphSlotKey = remember(item.id, interactionSource) {
+        "poster_${item.id}_${System.identityHashCode(interactionSource)}"
+    }
     val isPressed by interactionSource.collectIsPressedAsState()
     var showQuickMenu by remember { mutableStateOf(false) }
 
@@ -107,6 +111,7 @@ fun PosterCard(
         modifier = modifier
             .scale(scale)
             .aspectRatio(2f / 3f)
+            .trackPosterMorphSource(morphSlotKey)
             .shadow(
                 elevation = if (extColors.isDark) 10.dp else 6.dp,
                 shape = RoundedCornerShape(12.dp),
@@ -122,7 +127,10 @@ fun PosterCard(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(color = Color.White),
-                onClick = onClick,
+                onClick = {
+                    morph.prepareOpen(item = item, slotKey = morphSlotKey, sourceCornerRadiusDp = 12f)
+                    onClick()
+                },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     showQuickMenu = true
@@ -149,8 +157,8 @@ fun PosterCard(
                 )
         )
 
-        // Thin colored top status strip when tracked
-        if (status != null) {
+        // Thin colored top status strip when tracked (skip on WISHLIST where the silk ribbon owns the top corner)
+        if (status != null && status != TrackingStatus.WISHLIST) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -160,7 +168,18 @@ fun PosterCard(
             )
         }
 
-        // Top row: Type badge (left) + Status icon (right)
+        // Elegant unfurling bookmark ribbon in top-right corner when added to Wishlist
+        BookmarkRibbonOverlay(
+            visible = status == TrackingStatus.WISHLIST,
+            width = 22.dp,
+            height = 34.dp,
+            contentDesc = TrackingStatus.WISHLIST.localizedLabel(item.type, s),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 9.dp)
+        )
+
+        // Top row: Type badge (left) + Status indicator (right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,21 +201,34 @@ fun PosterCard(
                 )
             }
 
-            if (status != null) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(status.color.copy(alpha = 0.92f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = statusIcon(status),
-                        contentDescription = status.localizedLabel(item.type, s),
-                        tint = Color(0xFF0B0B10),
-                        modifier = Modifier.size(13.dp)
+            when (status) {
+                TrackingStatus.COMPLETED -> {
+                    AnimatedDrawnCheckmark(
+                        checked = true,
+                        size = 24.dp,
+                        accentColor = status.color,
+                        checkColor = Color(0xFF0B0B10),
+                        filledDisc = true,
+                        contentDesc = status.localizedLabel(item.type, s)
                     )
                 }
+                TrackingStatus.IN_PROGRESS, TrackingStatus.DROPPED -> {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(status.color.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = statusIcon(status),
+                            contentDescription = status.localizedLabel(item.type, s),
+                            tint = Color(0xFF0B0B10),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                TrackingStatus.WISHLIST, null -> Unit
             }
         }
 
@@ -274,6 +306,7 @@ fun PosterCard(
             },
             onQuickRate = {
                 showQuickMenu = false
+                morph.prepareOpen(item = item, slotKey = morphSlotKey, sourceCornerRadiusDp = 12f)
                 onQuickRate()
             },
             onQuickAddTier = {
@@ -359,6 +392,7 @@ private fun PosterQuickActionDialog(
                             label = TrackingStatus.COMPLETED.localizedLabel(item.type, s),
                             active = userEntry?.parsedStatus == TrackingStatus.COMPLETED,
                             selectedTag = s.selected,
+                            useAnimatedCheck = true,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onQuickStatus(TrackingStatus.COMPLETED)
@@ -411,6 +445,7 @@ private fun QuickMenuRow(
     label: String,
     active: Boolean,
     selectedTag: String,
+    useAnimatedCheck: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -423,7 +458,18 @@ private fun QuickMenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        if (useAnimatedCheck) {
+            AnimatedDrawnCheckmark(
+                checked = active,
+                size = 22.dp,
+                accentColor = tint,
+                checkColor = Color(0xFF0B0B10),
+                filledDisc = active,
+                contentDesc = label
+            )
+        } else {
+            Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,

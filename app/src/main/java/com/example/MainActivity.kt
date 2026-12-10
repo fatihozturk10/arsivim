@@ -51,14 +51,20 @@ import com.example.data.ArsivimRepository
 import com.example.data.ExternalMediaClient
 import com.example.data.IntroSeenStore
 import com.example.data.MediaItem
+import com.example.data.MediaType
 import com.example.data.ThemePreference
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.performSignOut
 import com.example.ui.ArsivimViewModel
+import com.example.ui.components.DeviceTiltProvider
 import com.example.ui.components.FloatingGlassNavBar
-import com.example.ui.components.InteractiveCoachTourOverlay
+import com.example.ui.components.LiveDetailProgress
+import com.example.ui.components.LiveGuideStep
+import com.example.ui.components.LiveRealScreenGuideBanner
 import com.example.ui.components.MainTab
+import com.example.ui.components.PosterMorphController
+import com.example.ui.components.PosterMorphHost
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.FriendsScreen
@@ -69,8 +75,9 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QuickAddSheet
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.TasteGalaxyScreen
+import com.example.ui.screens.SteamConnectSheet
 import com.example.ui.screens.TierListScreen
+import com.example.ui.screens.VersusTournamentScreen
 import com.example.ui.screens.YearRecapWrappedScreen
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppLanguage
@@ -91,7 +98,7 @@ sealed interface OverlayScreen {
     data object Friends : OverlayScreen
     data object Settings : OverlayScreen
     data object YearRecap : OverlayScreen
-    data class TasteGalaxy(val initialFriendId: String? = null) : OverlayScreen
+    data class VersusTournament(val initialCategory: MediaType? = null) : OverlayScreen
 }
 
 class MainActivity : ComponentActivity() {
@@ -230,6 +237,9 @@ private fun AuthenticatedAppShell(
     val friendsState by viewModel.friendsState.collectAsStateWithLifecycle()
     val activitiesState by viewModel.activitiesState.collectAsStateWithLifecycle()
     val catalog by viewModel.catalogItems.collectAsStateWithLifecycle()
+    val upcomingReleases by viewModel.upcomingReleases.collectAsStateWithLifecycle()
+    val liveDiscoverFeed by viewModel.liveDiscoverFeed.collectAsStateWithLifecycle()
+    val isRefreshingFeed by viewModel.isRefreshingFeed.collectAsStateWithLifecycle()
     val libraryMap by viewModel.libraryByMediaId.collectAsStateWithLifecycle()
     val remoteResults by viewModel.remoteSearchResults.collectAsStateWithLifecycle()
     val isSearchingRemote by viewModel.isSearchingRemote.collectAsStateWithLifecycle()
@@ -239,20 +249,63 @@ private fun AuthenticatedAppShell(
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val activeTimerMediaId by viewModel.activeTimerMediaId.collectAsStateWithLifecycle()
     val activeTimerSeconds by viewModel.activeTimerSeconds.collectAsStateWithLifecycle()
+    val loadingSeriesMetaIds by viewModel.loadingSeriesMetaIds.collectAsStateWithLifecycle()
+    val linkedSteamAccount by viewModel.linkedSteamAccount.collectAsStateWithLifecycle()
+    val steamSyncState by viewModel.steamSyncState.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val activeTheme = profile?.let { ThemePreference.fromRaw(it.themePreference) } ?: localTheme
 
     var selectedTab by remember { mutableStateOf(MainTab.DISCOVER) }
     var overlay by remember { mutableStateOf<OverlayScreen>(OverlayScreen.None) }
+    var requestedTierListId by remember { mutableStateOf<String?>(null) }
     var showQuickAdd by remember { mutableStateOf(false) }
+    var showSteamConnectSheet by remember { mutableStateOf(false) }
 
     val tourSeen by remember(context) {
         AppTourSeenStore.observeSeen(context)
     }.collectAsStateWithLifecycle(initialValue = null)
     var replayingTour by remember { mutableStateOf(false) }
-    val showAppTour = (tourSeen == false || replayingTour) && overlay == OverlayScreen.None && !showQuickAdd
+    var liveGuideStep by remember { mutableStateOf<LiveGuideStep?>(null) }
+    var guidedMediaId by remember { mutableStateOf<String?>(null) }
+    var guidedMediaTitle by remember { mutableStateOf<String?>(null) }
+    var guidedMediaType by remember { mutableStateOf<MediaType?>(null) }
+    var detailGuideProgress by remember { mutableStateOf(LiveDetailProgress()) }
     val tourAnchors = remember { mutableStateMapOf<String, Rect>() }
+
+    fun startLiveGuide() {
+        overlay = OverlayScreen.None
+        selectedTab = MainTab.DISCOVER
+        guidedMediaId = null
+        guidedMediaTitle = null
+        guidedMediaType = null
+        detailGuideProgress = LiveDetailProgress()
+        liveGuideStep = LiveGuideStep.PICK_MEDIA
+    }
+
+    fun stopLiveGuide() {
+        liveGuideStep = null
+        replayingTour = false
+        scope.launch { AppTourSeenStore.markSeen(context, true) }
+    }
+
+    LaunchedEffect(tourSeen, replayingTour) {
+        if ((tourSeen == false || replayingTour) && liveGuideStep == null) {
+            startLiveGuide()
+        }
+    }
+
+    LaunchedEffect(selectedTab, overlay, liveGuideStep) {
+        if (liveGuideStep == LiveGuideStep.MARK_DETAIL && overlay !is OverlayScreen.MediaDetail) {
+            liveGuideStep = LiveGuideStep.PICK_MEDIA
+        }
+        if (liveGuideStep == LiveGuideStep.GO_TO_TIER_LIST &&
+            overlay == OverlayScreen.None &&
+            selectedTab == MainTab.TIER_LIST
+        ) {
+            liveGuideStep = LiveGuideStep.RANK_ON_TIER_LIST
+        }
+    }
 
     val discoverListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
@@ -304,6 +357,10 @@ private fun AuthenticatedAppShell(
                     val friends = (friendsState as? UiState.Success)?.data ?: emptyList()
                     val activities = (activitiesState as? UiState.Success)?.data ?: emptyList()
 
+                    val morphController = remember { PosterMorphController() }
+
+                    DeviceTiltProvider {
+                        PosterMorphHost(controller = morphController) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -312,8 +369,14 @@ private fun AuthenticatedAppShell(
                         AnimatedContent(
                             targetState = overlay,
                             transitionSpec = {
-                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(240))) togetherWith
-                                    fadeOut(tween(200))
+                                val involvesMediaDetail = targetState is OverlayScreen.MediaDetail || initialState is OverlayScreen.MediaDetail
+                                if (involvesMediaDetail) {
+                                    // Pure calm cross-fade so the spring-flying shared poster is the crisp visual anchor
+                                    fadeIn(tween(240)) togetherWith fadeOut(tween(200))
+                                } else {
+                                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(240))) togetherWith
+                                        fadeOut(tween(200))
+                                }
                             },
                             label = "overlay_transition",
                             modifier = Modifier.fillMaxSize()
@@ -329,14 +392,30 @@ private fun AuthenticatedAppShell(
                                         when (tab) {
                                             MainTab.DISCOVER -> DiscoverScreen(
                                                 catalog = catalog,
+                                                upcomingReleases = upcomingReleases,
+                                                liveFeed = liveDiscoverFeed,
+                                                isRefreshingFeed = isRefreshingFeed,
                                                 libraryMap = libraryMap,
                                                 activities = activities,
                                                 listState = discoverListState,
+                                                onRefreshFeed = { viewModel.refreshLiveDiscoverFeed(silent = false) },
                                                 onOpenSearch = { selectedTab = MainTab.SEARCH },
                                                 onOpenFriends = { overlay = OverlayScreen.Friends },
-                                                onOpenGalaxy = { overlay = OverlayScreen.TasteGalaxy() },
-                                                onStartGuide = { replayingTour = true },
-                                                onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) },
+                                                onOpenVersusTournament = { cat -> overlay = OverlayScreen.VersusTournament(cat) },
+                                                onStartGuide = {
+                                                    replayingTour = true
+                                                    startLiveGuide()
+                                                },
+                                                onOpenMedia = { item ->
+                                                    if (liveGuideStep == LiveGuideStep.PICK_MEDIA) {
+                                                        guidedMediaId = item.id
+                                                        guidedMediaTitle = item.title
+                                                        guidedMediaType = item.type
+                                                        detailGuideProgress = LiveDetailProgress()
+                                                        liveGuideStep = LiveGuideStep.MARK_DETAIL
+                                                    }
+                                                    overlay = OverlayScreen.MediaDetail(item.id)
+                                                },
                                                 onQuickStatus = { item, st -> viewModel.quickSetStatus(item, st) },
                                                 onQuickAddTier = { item -> viewModel.addMediaToDefaultTier(item, "S") }
                                             )
@@ -350,7 +429,16 @@ private fun AuthenticatedAppShell(
                                                 listState = searchListState,
                                                 onQueryChange = { viewModel.performSearch(it) },
                                                 onClearRecent = { viewModel.clearRecentSearches() },
-                                                onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) },
+                                                onOpenMedia = { item ->
+                                                    if (liveGuideStep == LiveGuideStep.PICK_MEDIA) {
+                                                        guidedMediaId = item.id
+                                                        guidedMediaTitle = item.title
+                                                        guidedMediaType = item.type
+                                                        detailGuideProgress = LiveDetailProgress()
+                                                        liveGuideStep = LiveGuideStep.MARK_DETAIL
+                                                    }
+                                                    overlay = OverlayScreen.MediaDetail(item.id)
+                                                },
                                                 onQuickStatus = { item, st -> viewModel.quickSetStatus(item, st) }
                                             )
 
@@ -361,8 +449,16 @@ private fun AuthenticatedAppShell(
                                                 listState = tierListState,
                                                 onSaveTierList = { id, title, cat, rows ->
                                                     viewModel.saveTierList(id, title, cat, rows)
+                                                    if (liveGuideStep == LiveGuideStep.RANK_ON_TIER_LIST) {
+                                                        liveGuideStep = LiveGuideStep.DONE
+                                                    }
                                                 },
-                                                onShowMessage = { viewModel.showMessage(it) }
+                                                onShowMessage = { viewModel.showMessage(it) },
+                                                onOpenVersusTournament = { overlay = OverlayScreen.VersusTournament() },
+                                                requestedListId = requestedTierListId,
+                                                onConsumeRequestedListId = { requestedTierListId = null },
+                                                prioritizedMediaId = if (liveGuideStep != null) guidedMediaId else null,
+                                                extraBottomPaddingDp = if (liveGuideStep != null) 140 else 0
                                             )
 
                                             MainTab.PROFILE -> ProfileScreen(
@@ -373,11 +469,21 @@ private fun AuthenticatedAppShell(
                                                 stats = stats,
                                                 friendCount = friends.count { it.status == "ACCEPTED" },
                                                 listState = profileListState,
+                                                linkedSteamAccount = linkedSteamAccount,
                                                 onOpenFriends = { overlay = OverlayScreen.Friends },
                                                 onOpenSettings = { overlay = OverlayScreen.Settings },
                                                 onOpenYearRecap = { overlay = OverlayScreen.YearRecap },
-                                                onOpenGalaxy = { overlay = OverlayScreen.TasteGalaxy() },
-                                                onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id) },
+                                                onOpenSteamConnect = { showSteamConnectSheet = true },
+                                                onOpenMedia = { item ->
+                                                    if (liveGuideStep == LiveGuideStep.PICK_MEDIA) {
+                                                        guidedMediaId = item.id
+                                                        guidedMediaTitle = item.title
+                                                        guidedMediaType = item.type
+                                                        detailGuideProgress = LiveDetailProgress()
+                                                        liveGuideStep = LiveGuideStep.MARK_DETAIL
+                                                    }
+                                                    overlay = OverlayScreen.MediaDetail(item.id)
+                                                },
                                                 onOpenTierTab = { selectedTab = MainTab.TIER_LIST },
                                                 onQuickStatus = { item, st -> viewModel.quickSetStatus(item, st) },
                                                 onQuickAddTier = { item -> viewModel.addMediaToDefaultTier(item, "S") },
@@ -390,7 +496,11 @@ private fun AuthenticatedAppShell(
                                 }
 
                                 is OverlayScreen.MediaDetail -> {
-                                    val targetItem = viewModel.findMedia(activeOverlay.mediaId) ?: catalog.first()
+                                    val targetItem = catalog.firstOrNull { it.id == activeOverlay.mediaId }
+                                        ?: upcomingReleases.firstOrNull { it.item.id == activeOverlay.mediaId }?.item
+                                        ?: remoteResults.firstOrNull { it.id == activeOverlay.mediaId }
+                                        ?: viewModel.findMedia(activeOverlay.mediaId)
+                                        ?: catalog.first()
                                     val returnDestination = activeOverlay.returnTo
                                     MediaDetailScreen(
                                         item = targetItem,
@@ -399,24 +509,52 @@ private fun AuthenticatedAppShell(
                                         libraryMap = libraryMap,
                                         isTimerRunningForThis = activeTimerMediaId == targetItem.id,
                                         activeTimerSeconds = activeTimerSeconds,
-                                        onBack = { overlay = returnDestination },
+                                        isLoadingSeriesMeta = targetItem.id in loadingSeriesMetaIds,
+                                        onEnsureSeriesMetadata = { viewModel.ensureSeriesMetadataLoaded(targetItem) },
+                                        onBack = {
+                                            morphController.beginReturnFlight(targetItem)
+                                            overlay = returnDestination
+                                        },
                                         onSaveEntry = { status, rating, mins, season, ep, review ->
                                             viewModel.saveFullMediaEntry(targetItem, status, rating, mins, season, ep, review)
+                                            if (liveGuideStep == LiveGuideStep.MARK_DETAIL) {
+                                                liveGuideStep = LiveGuideStep.GO_TO_TIER_LIST
+                                            }
                                         },
                                         onDeleteEntry = {
                                             viewModel.removeLibraryEntry(targetItem.id, targetItem.title)
+                                            morphController.cancelFlight()
                                             overlay = returnDestination
                                         },
                                         onTogglePlayTimer = { viewModel.togglePlayTimer(targetItem) },
-                                        onAddToTier = { tierLabel -> viewModel.addMediaToDefaultTier(targetItem, tierLabel) },
+                                        onAddToTier = { tierLabel ->
+                                            viewModel.addMediaToDefaultTier(targetItem, tierLabel)
+                                            if (liveGuideStep == LiveGuideStep.MARK_DETAIL) {
+                                                liveGuideStep = LiveGuideStep.GO_TO_TIER_LIST
+                                            }
+                                        },
                                         onOpenSimilar = { sim: MediaItem -> overlay = OverlayScreen.MediaDetail(sim.id, returnDestination) },
                                         onQuickStatusSimilar = { sim, st -> viewModel.quickSetStatus(sim, st) },
-                                        onQuickAddTierSimilar = { sim -> viewModel.addMediaToDefaultTier(sim, "S") }
+                                        onQuickAddTierSimilar = { sim -> viewModel.addMediaToDefaultTier(sim, "S") },
+                                        onGuideSignal = if (liveGuideStep == LiveGuideStep.MARK_DETAIL) {
+                                            { signal ->
+                                                detailGuideProgress = when (signal) {
+                                                    "rating" -> detailGuideProgress.copy(rated = true)
+                                                    "status" -> detailGuideProgress.copy(statusPicked = true)
+                                                    "time" -> detailGuideProgress.copy(timeAdjusted = true)
+                                                    else -> detailGuideProgress
+                                                }
+                                            }
+                                        } else null,
+                                        extraBottomPaddingDp = if (liveGuideStep != null) 148 else 0
                                     )
                                 }
 
                                 OverlayScreen.Friends -> FriendsScreen(
+                                    myDisplayName = resolvedProfile.displayName,
                                     myUsername = resolvedProfile.username,
+                                    myAvatarIndex = resolvedProfile.avatarIndex.toInt(),
+                                    myLibrary = library,
                                     friends = friends,
                                     catalog = catalog,
                                     onBack = { overlay = OverlayScreen.None },
@@ -424,13 +562,14 @@ private fun AuthenticatedAppShell(
                                     onAcceptRequest = { viewModel.acceptFriend(it) },
                                     onRemoveFriend = { viewModel.removeFriend(it) },
                                     onOpenMedia = { item -> overlay = OverlayScreen.MediaDetail(item.id, OverlayScreen.Friends) },
-                                    onOpenGalaxy = { friendId -> overlay = OverlayScreen.TasteGalaxy(friendId) }
+                                    onQuickWishlist = { item -> viewModel.quickSetStatus(item, com.example.data.TrackingStatus.WISHLIST) }
                                 )
 
                                 OverlayScreen.Settings -> SettingsScreen(
                                     profile = resolvedProfile,
                                     currentTheme = activeTheme,
                                     currentLanguage = currentLanguage,
+                                    linkedSteamAccount = linkedSteamAccount,
                                     onSelectLanguage = { lang ->
                                         onSelectLanguage(lang)
                                         viewModel.showMessage(
@@ -444,10 +583,10 @@ private fun AuthenticatedAppShell(
                                     onBack = { overlay = OverlayScreen.None },
                                     onReplayIntro = onReplayIntro,
                                     onReplayTour = {
-                                        overlay = OverlayScreen.None
-                                        selectedTab = MainTab.DISCOVER
                                         replayingTour = true
+                                        startLiveGuide()
                                     },
+                                    onOpenSteamConnect = { showSteamConnectSheet = true },
                                     onUpdateSettings = { theme, vis, notif, pro, steam ->
                                         viewModel.updateSettings(theme, vis, notif, pro, steam)
                                     },
@@ -467,52 +606,64 @@ private fun AuthenticatedAppShell(
                                     onShowMessage = { viewModel.showMessage(it) }
                                 )
 
-                                is OverlayScreen.TasteGalaxy -> TasteGalaxyScreen(
-                                    username = resolvedProfile.username,
-                                    library = library,
-                                    libraryMap = libraryMap,
-                                    catalog = catalog,
-                                    friends = friends,
-                                    initialFriendId = activeOverlay.initialFriendId,
-                                    onBack = { overlay = OverlayScreen.None },
-                                    onOpenMedia = { item ->
-                                        overlay = OverlayScreen.MediaDetail(
-                                            mediaId = item.id,
-                                            returnTo = activeOverlay
-                                        )
-                                    },
-                                    onQuickWishlist = { item ->
-                                        viewModel.quickSetStatus(item, com.example.data.TrackingStatus.WISHLIST)
-                                    },
-                                    onShowMessage = { viewModel.showMessage(it) }
-                                )
+                                is OverlayScreen.VersusTournament -> {
+                                    VersusTournamentScreen(
+                                        catalog = catalog,
+                                        library = library,
+                                        initialCategory = activeOverlay.initialCategory,
+                                        onBack = { overlay = OverlayScreen.None },
+                                        onSaveAsTierList = { title, cat, rows ->
+                                            val newId = "versus_${System.currentTimeMillis()}"
+                                            viewModel.saveTierList(newId, title, cat, rows)
+                                            requestedTierListId = newId
+                                            overlay = OverlayScreen.None
+                                            selectedTab = MainTab.TIER_LIST
+                                            viewModel.showMessage(
+                                                when (currentLanguage) {
+                                                    AppLanguage.TR -> "Turnuva Tier List'i kaydedildi!"
+                                                    AppLanguage.EN -> "Tournament Tier List saved!"
+                                                    AppLanguage.DE -> "Turnier-Tier-List gespeichert!"
+                                                }
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
 
-                        // Floating Glass Navigation Bar (always kept visible during the interactive coach tour)
+                        // Floating Glass Navigation Bar (stays visible & interactive during live real-screen guide)
+                        val showBottomNav = overlay == OverlayScreen.None && (navBarVisible || liveGuideStep != null)
                         FloatingGlassNavBar(
                             selectedTab = selectedTab,
-                            visible = overlay == OverlayScreen.None && (navBarVisible || showAppTour),
+                            visible = showBottomNav,
                             onSelectTab = { selectedTab = it },
                             onQuickAddClick = { showQuickAdd = true },
                             onReportAnchor = { key, rect -> tourAnchors[key] = rect },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
 
-                        // Interactive Skippable Spotlight Walkthrough Guide
-                        if (showAppTour) {
-                            InteractiveCoachTourOverlay(
-                                anchorBounds = tourAnchors.toMap(),
-                                onNavigateTab = { tab -> selectedTab = tab },
-                                onDismiss = {
-                                    replayingTour = false
-                                    scope.launch { AppTourSeenStore.markSeen(context, true) }
+                        // Live Floating Coach directly over REAL screens (non-touch-blocking!)
+                        val activeGuideStep = liveGuideStep
+                        if (activeGuideStep != null &&
+                            !showQuickAdd &&
+                            !showSteamConnectSheet &&
+                            overlay !is OverlayScreen.Settings &&
+                            overlay !is OverlayScreen.VersusTournament
+                        ) {
+                            LiveRealScreenGuideBanner(
+                                step = activeGuideStep,
+                                language = currentLanguage,
+                                guidedMediaTitle = guidedMediaTitle,
+                                guidedMediaType = guidedMediaType,
+                                detailProgress = detailGuideProgress,
+                                isBottomNavVisible = showBottomNav,
+                                onJumpToTierList = {
+                                    overlay = OverlayScreen.None
+                                    selectedTab = MainTab.TIER_LIST
+                                    liveGuideStep = LiveGuideStep.RANK_ON_TIER_LIST
                                 },
-                                onFinishAndQuickAdd = {
-                                    replayingTour = false
-                                    scope.launch { AppTourSeenStore.markSeen(context, true) }
-                                    showQuickAdd = true
-                                }
+                                onCloseGuide = { stopLiveGuide() },
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
 
@@ -523,6 +674,8 @@ private fun AuthenticatedAppShell(
                                 .navigationBarsPadding()
                                 .padding(bottom = if (overlay == OverlayScreen.None) 88.dp else 16.dp)
                         )
+                    }
+                        }
                     }
 
                     if (showQuickAdd) {
@@ -540,6 +693,22 @@ private fun AuthenticatedAppShell(
                                     review = ""
                                 )
                             }
+                        )
+                    }
+
+                    if (showSteamConnectSheet) {
+                        val lastSteamInput by viewModel.lastSteamInput.collectAsStateWithLifecycle()
+                        SteamConnectSheet(
+                            linkedAccount = linkedSteamAccount,
+                            syncState = steamSyncState,
+                            lastSteamInput = lastSteamInput,
+                            existingLibraryMap = libraryMap,
+                            onFetch = { query -> viewModel.fetchSteamLibrary(query) },
+                            onResync = { viewModel.resyncSteamLibrary() },
+                            onImportSelected = { acc, games -> viewModel.importSelectedSteamGames(acc, games) },
+                            onDisconnect = { viewModel.disconnectSteamAccount() },
+                            onResetState = { viewModel.resetSteamSyncState() },
+                            onDismiss = { showSteamConnectSheet = false }
                         )
                     }
                 }

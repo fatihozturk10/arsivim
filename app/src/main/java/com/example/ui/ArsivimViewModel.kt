@@ -9,9 +9,15 @@ import com.example.data.ArsivimRepository
 import com.example.data.CatalogData
 import com.example.data.ExternalMediaClient
 import com.example.data.FriendshipDoc
+import com.example.data.LiveDiscoverFeed
 import com.example.data.MediaItem
 import com.example.data.MediaType
 import com.example.data.ProfileVisibility
+import com.example.data.SeriesProgressMath
+import com.example.data.SteamFetchResult
+import com.example.data.SteamLibraryClient
+import com.example.data.SteamLinkedAccount
+import com.example.data.SteamOwnedGame
 import com.example.data.ThemePreference
 import com.example.data.TierListDoc
 import com.example.data.TierRow
@@ -58,12 +64,35 @@ data class StatsSummary(
     val topMediaRating: Double
 )
 
+sealed interface SteamSyncUiState {
+    data object Idle : SteamSyncUiState
+    data class Fetching(val query: String) : SteamSyncUiState
+    data class Preview(
+        val account: SteamLinkedAccount,
+        val games: List<SteamOwnedGame>,
+        val viaOfficialApi: Boolean
+    ) : SteamSyncUiState
+    data class Importing(
+        val account: SteamLinkedAccount,
+        val done: Int,
+        val total: Int
+    ) : SteamSyncUiState
+    data class Completed(
+        val account: SteamLinkedAccount,
+        val importedCount: Int,
+        val totalHours: Int
+    ) : SteamSyncUiState
+    data class PrivateProfile(val account: SteamLinkedAccount?) : SteamSyncUiState
+    data class Error(val notFound: Boolean, val message: String) : SteamSyncUiState
+}
+
 class ArsivimViewModel(
     private val repository: ArsivimRepository,
     private val externalApi: ExternalMediaClient,
     val currentUserId: String,
     private val initialDisplayName: String,
-    private val initialUsername: String
+    private val initialUsername: String,
+    private val steamClient: SteamLibraryClient = SteamLibraryClient()
 ) : ViewModel() {
 
     private companion object {
@@ -115,14 +144,39 @@ class ArsivimViewModel(
     private val _catalogItems = MutableStateFlow(CatalogData.allItems)
     val catalogItems: StateFlow<List<MediaItem>> = _catalogItems.asStateFlow()
 
+    private val _upcomingReleases = MutableStateFlow(CatalogData.upcomingReleases)
+    val upcomingReleases: StateFlow<List<CatalogData.UpcomingRelease>> = _upcomingReleases.asStateFlow()
+
+    private val _liveDiscoverFeed = MutableStateFlow(LiveDiscoverFeed())
+    val liveDiscoverFeed: StateFlow<LiveDiscoverFeed> = _liveDiscoverFeed.asStateFlow()
+
+    private val _isRefreshingFeed = MutableStateFlow(false)
+    val isRefreshingFeed: StateFlow<Boolean> = _isRefreshingFeed.asStateFlow()
+
     private val _remoteSearchResults = MutableStateFlow<List<MediaItem>>(emptyList())
     val remoteSearchResults: StateFlow<List<MediaItem>> = _remoteSearchResults.asStateFlow()
 
     private val _isSearchingRemote = MutableStateFlow(false)
     val isSearchingRemote: StateFlow<Boolean> = _isSearchingRemote.asStateFlow()
 
+    private val _loadingSeriesMetaIds = MutableStateFlow<Set<String>>(emptySet())
+    val loadingSeriesMetaIds: StateFlow<Set<String>> = _loadingSeriesMetaIds.asStateFlow()
+
+    private val fetchedSeriesMetaIds = mutableSetOf<String>()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    // Steam Library Connection & Sync state
+    val linkedSteamAccount: StateFlow<SteamLinkedAccount?> =
+        repository.observeLinkedSteamAccount(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    private val _steamSyncState = MutableStateFlow<SteamSyncUiState>(SteamSyncUiState.Idle)
+    val steamSyncState: StateFlow<SteamSyncUiState> = _steamSyncState.asStateFlow()
+
+    private val _lastSteamInput = MutableStateFlow("")
+    val lastSteamInput: StateFlow<String> = _lastSteamInput.asStateFlow()
 
     // Live "Oynuyorum" game session timer
     private val _activeTimerMediaId = MutableStateFlow<String?>(null)
@@ -157,28 +211,197 @@ class ArsivimViewModel(
             repository.ensureInitialProfile(currentUserId, initialDisplayName, initialUsername)
         }
         viewModelScope.launch {
-            val enriched = externalApi.enrichCatalogPosters(_catalogItems.value)
-            val enrichedById = enriched.associateBy { it.id }
-            _catalogItems.value = _catalogItems.value.map { existing ->
-                enrichedById[existing.id] ?: existing
+            // 1. Hydrate instantly from local DataStore poster cache
+            val cachedPosters = runCatching { repository.getCachedPosterUrls() }.getOrDefault(emptyMap())
+            if (cachedPosters.isNotEmpty()) {
+                _catalogItems.value = _catalogItems.value.map { item ->
+                    if (!item.posterUrl.isNullOrBlank()) item
+                    else cachedPosters[item.id]?.let { (p, f) -> item.copy(posterUrl = p, fallbackPosterUrl = f) } ?: item
+                }
+                _upcomingReleases.value = _upcomingReleases.value.map { rel ->
+                    if (!rel.item.posterUrl.isNullOrBlank()) rel
+                    else cachedPosters[rel.item.id]?.let { (p, f) ->
+                        rel.copy(item = rel.item.copy(posterUrl = p, fallbackPosterUrl = f))
+                    } ?: rel
+                }
+            }
+
+            // 2. Enrich any remaining catalog + upcoming items lacking remote posterUrl
+            val allNeedingPosters = (_upcomingReleases.value.map { it.item } + _catalogItems.value)
+                .filter { it.posterUrl.isNullOrBlank() }
+            if (allNeedingPosters.isNotEmpty()) {
+                externalApi.enrichCatalogPosters(allNeedingPosters) { enrichedBatch ->
+                    val enrichedById = enrichedBatch.associateBy { it.id }
+                    _catalogItems.value = _catalogItems.value.map { existing ->
+                        enrichedById[existing.id] ?: existing
+                    }
+                    _upcomingReleases.value = _upcomingReleases.value.map { rel ->
+                        val updated = enrichedById[rel.item.id]
+                        if (updated != null) rel.copy(item = updated) else rel
+                    }
+                    val toCache = enrichedBatch
+                        .filter { !it.posterUrl.isNullOrBlank() }
+                        .associate { it.id to (it.posterUrl!! to it.fallbackPosterUrl) }
+                    viewModelScope.launch {
+                        runCatching { repository.saveCachedPosterUrls(toCache) }
+                    }
+                }
             }
         }
+        // 3. Continuously hydrate any remote user-archived items (e.g. Steam search games like Half-Life,
+        //    remote movies, or TV series) into _catalogItems so Profile, Detail, Favorites & Galaxy always
+        //    display their official posters even after restarting the app.
         viewModelScope.launch {
-            val remote = externalApi.fetchLiveTrending()
-            if (remote.isNotEmpty()) {
-                val existingIds = _catalogItems.value.map { it.id }.toSet()
-                val newOnes = remote.filterNot { it.id in existingIds }
-                if (newOnes.isNotEmpty()) {
-                    _catalogItems.value = _catalogItems.value + newOnes
+            val attemptedEnrich = mutableSetOf<String>()
+            libraryState.collect { state ->
+                val entries = (state as? UiState.Success)?.data ?: return@collect
+                if (entries.isEmpty()) return@collect
+
+                val cache = runCatching { repository.getCachedPosterUrls() }.getOrDefault(emptyMap())
+                val existingById = _catalogItems.value.associateBy { it.id }
+                val additions = mutableListOf<MediaItem>()
+                val needRemoteLookup = mutableListOf<MediaItem>()
+
+                entries.forEach { entry ->
+                    val existing = existingById[entry.mediaId]
+                    if (existing == null) {
+                        val base = entry.toMediaItem()
+                        val hydrated = if (!base.posterUrl.isNullOrBlank()) {
+                            base
+                        } else {
+                            cache[entry.mediaId]?.let { (p, f) ->
+                                base.copy(posterUrl = p, fallbackPosterUrl = f)
+                            } ?: base
+                        }
+                        additions += hydrated
+                        if (hydrated.posterUrl.isNullOrBlank() && attemptedEnrich.add(hydrated.id)) {
+                            needRemoteLookup += hydrated
+                        }
+                    } else if (existing.posterUrl.isNullOrBlank()) {
+                        val cached = cache[existing.id]
+                        if (cached != null) {
+                            additions += existing.copy(posterUrl = cached.first, fallbackPosterUrl = cached.second)
+                        } else if (attemptedEnrich.add(existing.id)) {
+                            needRemoteLookup += existing
+                        }
+                    }
                 }
+
+                if (additions.isNotEmpty()) {
+                    val addMap = additions.associateBy { it.id }
+                    val updated = _catalogItems.value.map { addMap[it.id] ?: it }
+                    val existingIds = updated.map { it.id }.toSet()
+                    val brandNew = additions.filterNot { it.id in existingIds }
+                    _catalogItems.value = updated + brandNew
+                }
+
+                if (needRemoteLookup.isNotEmpty()) {
+                    externalApi.enrichCatalogPosters(needRemoteLookup) { enrichedBatch ->
+                        val enrichedById = enrichedBatch.associateBy { it.id }
+                        _catalogItems.value = _catalogItems.value.map { existing ->
+                            enrichedById[existing.id] ?: existing
+                        }
+                        val toCache = enrichedBatch
+                            .filter { !it.posterUrl.isNullOrBlank() }
+                            .associate { it.id to (it.posterUrl!! to it.fallbackPosterUrl) }
+                        if (toCache.isNotEmpty()) {
+                            viewModelScope.launch {
+                                runCatching { repository.saveCachedPosterUrls(toCache) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        refreshLiveDiscoverFeed(silent = true)
+    }
+
+    fun refreshLiveDiscoverFeed(silent: Boolean = false) {
+        if (_isRefreshingFeed.value) return
+        viewModelScope.launch {
+            _isRefreshingFeed.value = true
+            try {
+                val feed = externalApi.fetchLiveDiscoverFeed()
+                _liveDiscoverFeed.value = feed
+                val remote = feed.allLiveItems
+                if (remote.isNotEmpty()) {
+                    val existingIds = _catalogItems.value.map { it.id }.toSet()
+                    val existingTitles = _catalogItems.value.map { "${it.type.name}:${it.originalTitle.lowercase()}" }.toSet()
+                    val newOnes = remote.filter { item ->
+                        item.id !in existingIds &&
+                            "${item.type.name}:${item.originalTitle.lowercase()}" !in existingTitles
+                    }
+                    if (newOnes.isNotEmpty()) {
+                        _catalogItems.value = _catalogItems.value + newOnes
+                    }
+                    if (!silent) {
+                        showMessage("Canlı vitrin güncellendi • ${remote.size} güncel yapım")
+                    }
+                } else if (!silent) {
+                    showMessage("Katalog güncel")
+                }
+            } finally {
+                _isRefreshingFeed.value = false
             }
         }
     }
 
     fun findMedia(mediaId: String): MediaItem? {
         return _catalogItems.value.firstOrNull { it.id == mediaId }
+            ?: _upcomingReleases.value.firstOrNull { it.item.id == mediaId }?.item
             ?: _remoteSearchResults.value.firstOrNull { it.id == mediaId }
             ?: CatalogData.findById(mediaId)
+            ?: libraryByMediaId.value[mediaId]?.toMediaItem()
+    }
+
+    /**
+     * Fetches exact per-season episode counts and real average episode runtime from TVMaze
+     * for any TV series whose [MediaItem.seasonEpisodeCounts] has not been hydrated yet.
+     */
+    fun ensureSeriesMetadataLoaded(item: MediaItem) {
+        if (item.type != MediaType.SERIES) return
+        if (item.seasonEpisodeCounts.isNotEmpty()) return
+        if (!fetchedSeriesMetaIds.add(item.id)) return
+
+        viewModelScope.launch {
+            _loadingSeriesMetaIds.value = _loadingSeriesMetaIds.value + item.id
+            try {
+                val enriched = externalApi.fetchSeriesMetadata(item)
+                if (enriched.seasonEpisodeCounts.isEmpty()) {
+                    // Allow retry on next screen open if offline or transient error
+                    fetchedSeriesMetaIds.remove(item.id)
+                    return@launch
+                }
+                val currentCatalog = _catalogItems.value
+                val idx = currentCatalog.indexOfFirst { it.id == enriched.id }
+                _catalogItems.value = if (idx >= 0) {
+                    currentCatalog.toMutableList().apply { set(idx, enriched) }
+                } else {
+                    currentCatalog + enriched
+                }
+                _upcomingReleases.value = _upcomingReleases.value.map { rel ->
+                    if (rel.item.id == enriched.id) rel.copy(item = enriched) else rel
+                }
+                _remoteSearchResults.value = _remoteSearchResults.value.map { res ->
+                    if (res.id == enriched.id) enriched else res
+                }
+                if (!enriched.posterUrl.isNullOrBlank()) {
+                    runCatching {
+                        repository.saveCachedPosterUrls(
+                            mapOf(enriched.id to (enriched.posterUrl to enriched.fallbackPosterUrl))
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                fetchedSeriesMetaIds.remove(item.id)
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to load series metadata for ${item.title}", t)
+                fetchedSeriesMetaIds.remove(item.id)
+            } finally {
+                _loadingSeriesMetaIds.value = _loadingSeriesMetaIds.value - item.id
+            }
+        }
     }
 
     fun clearSnackbar() {
@@ -230,25 +453,96 @@ class ArsivimViewModel(
         }
     }
 
+    private fun rememberItemPosterAndCatalog(item: MediaItem) {
+        val current = _catalogItems.value
+        val existingIdx = current.indexOfFirst { it.id == item.id }
+        if (existingIdx < 0) {
+            _catalogItems.value = current + item
+        } else if (current[existingIdx].posterUrl.isNullOrBlank() && !item.posterUrl.isNullOrBlank()) {
+            _catalogItems.value = current.toMutableList().apply { set(existingIdx, item) }
+        }
+        if (!item.posterUrl.isNullOrBlank()) {
+            viewModelScope.launch {
+                runCatching {
+                    repository.saveCachedPosterUrls(
+                        mapOf(item.id to (item.posterUrl to item.fallbackPosterUrl))
+                    )
+                }
+            }
+        }
+    }
+
     fun quickSetStatus(item: MediaItem, status: TrackingStatus) {
+        rememberItemPosterAndCatalog(item)
         viewModelScope.launch {
-            val existing = libraryByMediaId.value[item.id]
+            val resolvedItem = if (
+                item.type == MediaType.SERIES &&
+                status == TrackingStatus.COMPLETED &&
+                item.seasonEpisodeCounts.isEmpty()
+            ) {
+                runCatching { externalApi.fetchSeriesMetadata(item) }
+                    .getOrDefault(item)
+                    .also { enriched ->
+                        if (enriched.seasonEpisodeCounts.isNotEmpty()) {
+                            fetchedSeriesMetaIds.add(enriched.id)
+                            val cur = _catalogItems.value
+                            val idx = cur.indexOfFirst { it.id == enriched.id }
+                            _catalogItems.value = if (idx >= 0) {
+                                cur.toMutableList().apply { set(idx, enriched) }
+                            } else {
+                                cur + enriched
+                            }
+                        }
+                    }
+            } else {
+                item
+            }
+
+            val existing = libraryByMediaId.value[resolvedItem.id]
+            val seriesCompletedSeason: Long
+            val seriesCompletedEpisode: Long
+            val seriesCompletedMinutes: Long
+            if (resolvedItem.type == MediaType.SERIES && status == TrackingStatus.COMPLETED) {
+                val counts = resolvedItem.seasonEpisodeCounts.filter { it > 0 }
+                if (counts.isNotEmpty()) {
+                    seriesCompletedSeason = counts.size.toLong()
+                    seriesCompletedEpisode = counts.last().toLong()
+                    seriesCompletedMinutes = SeriesProgressMath.calculate(
+                        item = resolvedItem,
+                        currentSeason = counts.size,
+                        currentEpisodeInSeason = counts.last()
+                    ).totalWatchMinutes
+                } else {
+                    val seasons = resolvedItem.totalSeasons.coerceAtLeast(1)
+                    val totalEps = resolvedItem.totalEpisodes.coerceAtLeast(seasons * 10)
+                    val epInLastSeason = (totalEps / seasons).coerceAtLeast(1)
+                    val avgMin = resolvedItem.defaultRuntimeMinutes.takeIf { it in 5..240 } ?: 45
+                    seriesCompletedSeason = seasons.toLong()
+                    seriesCompletedEpisode = epInLastSeason.toLong()
+                    seriesCompletedMinutes = totalEps.toLong() * avgMin.toLong()
+                }
+            } else {
+                seriesCompletedSeason = 1L
+                seriesCompletedEpisode = 0L
+                seriesCompletedMinutes = 0L
+            }
+
             val defaultMinutes = when {
                 existing != null && existing.minutesSpent > 0L -> existing.minutesSpent
-                status == TrackingStatus.COMPLETED && item.type == MediaType.MOVIE -> item.defaultRuntimeMinutes.toLong()
-                status == TrackingStatus.COMPLETED && item.type == MediaType.SERIES -> (item.defaultRuntimeMinutes * item.totalEpisodes).toLong()
-                status == TrackingStatus.COMPLETED && item.type == MediaType.GAME -> item.defaultRuntimeMinutes.toLong()
-                status == TrackingStatus.IN_PROGRESS && item.type == MediaType.GAME -> 120L
+                status == TrackingStatus.COMPLETED && resolvedItem.type == MediaType.MOVIE -> resolvedItem.defaultRuntimeMinutes.toLong()
+                status == TrackingStatus.COMPLETED && resolvedItem.type == MediaType.SERIES -> seriesCompletedMinutes
+                status == TrackingStatus.COMPLETED && resolvedItem.type == MediaType.GAME -> resolvedItem.defaultRuntimeMinutes.toLong()
+                status == TrackingStatus.IN_PROGRESS && resolvedItem.type == MediaType.GAME -> 120L
                 else -> 0L
             }
             val result = repository.upsertLibraryEntry(
                 userId = currentUserId,
-                item = item,
+                item = resolvedItem,
                 status = status,
                 rating = existing?.rating ?: 0.0,
                 minutesSpent = defaultMinutes,
-                currentSeason = existing?.currentSeason ?: if (status == TrackingStatus.COMPLETED) item.totalSeasons.toLong() else 1L,
-                currentEpisode = existing?.currentEpisode ?: if (status == TrackingStatus.COMPLETED) item.totalEpisodes.toLong() else 0L,
+                currentSeason = existing?.currentSeason ?: seriesCompletedSeason,
+                currentEpisode = existing?.currentEpisode ?: seriesCompletedEpisode,
                 review = existing?.review ?: ""
             )
             if (result.isSuccess) {
@@ -284,6 +578,7 @@ class ArsivimViewModel(
         currentEpisode: Long,
         review: String
     ) {
+        rememberItemPosterAndCatalog(item)
         viewModelScope.launch {
             val result = repository.upsertLibraryEntry(
                 userId = currentUserId,
@@ -316,7 +611,21 @@ class ArsivimViewModel(
     fun removeLibraryEntry(mediaId: String, title: String) {
         viewModelScope.launch {
             val res = repository.deleteLibraryEntry(currentUserId, mediaId)
-            if (res.isSuccess) showMessage("$title arşivinden kaldırıldı.")
+            if (res.isSuccess) {
+                val profile = (profileState.value as? UiState.Success)?.data
+                if (profile != null && mediaId in profile.favoriteItemIds) {
+                    val prunedFavs = profile.favoriteItemIds.filterNot { it == mediaId }
+                    repository.updateProfileDetails(
+                        userId = currentUserId,
+                        displayName = profile.displayName,
+                        username = profile.username,
+                        bio = profile.bio,
+                        avatarIndex = profile.avatarIndex,
+                        favoriteItemIds = prunedFavs
+                    )
+                }
+                showMessage("$title arşivinden kaldırıldı.")
+            }
         }
     }
 
@@ -406,7 +715,9 @@ class ArsivimViewModel(
         favoriteIds: List<String>
     ) {
         viewModelScope.launch {
-            val res = repository.updateProfileDetails(currentUserId, displayName, username, bio, avatarIndex, favoriteIds)
+            val archivedIds = libraryByMediaId.value.keys
+            val validatedFavorites = favoriteIds.distinct().filter { it in archivedIds }.take(4)
+            val res = repository.updateProfileDetails(currentUserId, displayName, username, bio, avatarIndex, validatedFavorites)
             if (res.isSuccess) showMessage("Profil güncellendi.")
             else showMessage("Profil kaydedilemedi.")
         }
@@ -429,6 +740,135 @@ class ArsivimViewModel(
                 steamConnected
             )
             if (res.isFailure) showMessage("Ayarlar kaydedilemedi.")
+        }
+    }
+
+    // --- STEAM CONNECTION & LIBRARY SYNC ---
+
+    fun resetSteamSyncState() {
+        if (_steamSyncState.value !is SteamSyncUiState.Importing) {
+            _steamSyncState.value = SteamSyncUiState.Idle
+        }
+    }
+
+    fun fetchSteamLibrary(rawInput: String) {
+        val cleaned = rawInput.trim()
+        if (cleaned.isBlank()) return
+        _lastSteamInput.value = cleaned
+        viewModelScope.launch {
+            _steamSyncState.value = SteamSyncUiState.Fetching(cleaned)
+            when (val result = steamClient.fetchProfileAndGames(cleaned, _catalogItems.value)) {
+                is SteamFetchResult.Success -> {
+                    _steamSyncState.value = SteamSyncUiState.Preview(
+                        account = result.account,
+                        games = result.games,
+                        viaOfficialApi = result.viaOfficialApi
+                    )
+                }
+                is SteamFetchResult.PrivateProfile -> {
+                    _steamSyncState.value = SteamSyncUiState.PrivateProfile(result.account)
+                }
+                SteamFetchResult.NotFound -> {
+                    _steamSyncState.value = SteamSyncUiState.Error(
+                        notFound = true,
+                        message = "Steam profili bulunamadı. URL, SteamID64 veya özel kullanıcı adını kontrol et."
+                    )
+                }
+                is SteamFetchResult.NetworkError -> {
+                    _steamSyncState.value = SteamSyncUiState.Error(
+                        notFound = false,
+                        message = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun resyncSteamLibrary() {
+        val linked = linkedSteamAccount.value ?: return
+        fetchSteamLibrary(linked.steamId64)
+    }
+
+    fun importSelectedSteamGames(
+        account: SteamLinkedAccount,
+        selectedGames: List<SteamOwnedGame>
+    ) {
+        if (selectedGames.isEmpty()) return
+        viewModelScope.launch {
+            _steamSyncState.value = SteamSyncUiState.Importing(account, 0, selectedGames.size)
+
+            val catalogById = _catalogItems.value.associateBy { it.id }
+            val resolvedItems = selectedGames.map { g ->
+                g.toMediaItem(g.matchedCatalogId?.let { catalogById[it] })
+            }
+
+            // Merge new Steam games into live catalog cache & poster cache immediately
+            val existingIds = catalogById.keys
+            val brandNewItems = resolvedItems.filterNot { it.id in existingIds }
+            if (brandNewItems.isNotEmpty()) {
+                _catalogItems.value = _catalogItems.value + brandNewItems
+            }
+            val postersToCache = resolvedItems
+                .filter { !it.posterUrl.isNullOrBlank() }
+                .associate { it.id to (it.posterUrl!! to it.fallbackPosterUrl) }
+            if (postersToCache.isNotEmpty()) {
+                runCatching { repository.saveCachedPosterUrls(postersToCache) }
+            }
+
+            val importResult = repository.batchImportSteamGames(
+                userId = currentUserId,
+                games = selectedGames,
+                existingLibrary = libraryByMediaId.value,
+                catalogById = catalogById,
+                onProgress = { done, total ->
+                    _steamSyncState.value = SteamSyncUiState.Importing(account, done, total)
+                }
+            )
+
+            if (importResult.isSuccess) {
+                val count = importResult.getOrDefault(selectedGames.size)
+                val updatedAccount = account.copy(
+                    lastSyncedAtMs = System.currentTimeMillis(),
+                    syncedGamesCount = count
+                )
+                repository.saveLinkedSteamAccount(currentUserId, updatedAccount)
+                repository.setSteamConnectedFlag(currentUserId, true)
+
+                val totalHours = (selectedGames.sumOf { it.playtimeMinutes } / 60L).toInt()
+                val topItem = resolvedItems.firstOrNull()
+                if (topItem != null) {
+                    val profile = (profileState.value as? UiState.Success)?.data
+                    repository.logActivity(
+                        userId = currentUserId,
+                        actorName = profile?.displayName ?: initialDisplayName,
+                        actorAvatarIndex = profile?.avatarIndex ?: 0L,
+                        item = topItem,
+                        actionType = ActivityActionType.STARTED,
+                        rating = 0.0,
+                        comment = "Steam kütüphanesinden $count oyun eşitledi ($totalHours sa)"
+                    )
+                }
+                _steamSyncState.value = SteamSyncUiState.Completed(
+                    account = updatedAccount,
+                    importedCount = count,
+                    totalHours = totalHours
+                )
+                showMessage("Steam'den $count oyun arşivine aktarıldı!")
+            } else {
+                _steamSyncState.value = SteamSyncUiState.Error(
+                    notFound = false,
+                    message = "Oyunlar aktarılırken bir hata oluştu. Lütfen tekrar dene."
+                )
+            }
+        }
+    }
+
+    fun disconnectSteamAccount() {
+        viewModelScope.launch {
+            repository.clearLinkedSteamAccount(currentUserId)
+            repository.setSteamConnectedFlag(currentUserId, false)
+            _steamSyncState.value = SteamSyncUiState.Idle
+            showMessage("Steam bağlantısı kaldırıldı.")
         }
     }
 

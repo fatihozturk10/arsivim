@@ -109,10 +109,12 @@ data class MediaItem(
     val defaultRuntimeMinutes: Int, // For movies: film duration; for series: avg episode duration; for games: avg HLTB hours * 60
     val totalSeasons: Int = 1,
     val totalEpisodes: Int = 1,
+    val seasonEpisodeCounts: List<Int> = emptyList(),
     val posterKey: String,
     val posterUrl: String? = null,
     val fallbackPosterUrl: String? = null,
     @DrawableRes val posterDrawableRes: Int? = null,
+    val externalUrl: String? = null,
     val accentHex: String = "#7C5CFF",
     val secondaryHex: String = "#1B1B28",
     val taglineTr: String = "",
@@ -177,6 +179,154 @@ data class UserMediaEntry(
                 else -> "$mins dk"
             }
         }
+
+    /**
+     * Reconstructs a full [MediaItem] when a user-archived title came from live remote search
+     * (e.g., Steam games like Half-Life `steam_game_70`, Apple iTunes movies, or TVMaze series)
+     * and is not part of the built-in static catalog.
+     */
+    fun toMediaItem(): MediaItem {
+        val steamId = Regex("^steam_game_(\\d+)$").find(mediaId)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            ?: Regex("^steam_(\\d+)$").find(posterKey)?.groupValues?.getOrNull(1)?.toLongOrNull()
+
+        val resolvedPosterUrl = when {
+            steamId != null -> "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$steamId/library_600x900.jpg"
+            posterKey.startsWith("https://") || posterKey.startsWith("http://") -> posterKey
+            else -> null
+        }
+        val resolvedFallbackUrl = when {
+            steamId != null -> "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$steamId/header.jpg"
+            else -> null
+        }
+        val resolvedExternalUrl = when {
+            steamId != null -> "https://store.steampowered.com/app/$steamId/"
+            else -> null
+        }
+        val accentHex = when (parsedType) {
+            MediaType.GAME -> "#7C5CFF"
+            MediaType.MOVIE -> "#F59E0B"
+            MediaType.SERIES -> "#38BDF8"
+        }
+        val safeYear = year.toInt().takeIf { it in 1920..2030 } ?: 0
+        val defaultRuntime = when (parsedType) {
+            MediaType.SERIES -> 45
+            MediaType.MOVIE -> minutesSpent.toInt().takeIf { it in 40..300 } ?: 120
+            MediaType.GAME -> minutesSpent.toInt().coerceAtLeast(0)
+        }
+        return MediaItem(
+            id = mediaId,
+            title = mediaTitle.ifBlank { mediaId },
+            originalTitle = mediaTitle.ifBlank { mediaId },
+            type = parsedType,
+            year = safeYear,
+            genres = genres,
+            communityRating = rating.takeIf { it > 0.0 } ?: 0.0,
+            ratingCountLabel = if (steamId != null) "Steam" else "",
+            creatorOrStudio = if (steamId != null) "Steam" else "",
+            synopsisTr = review,
+            defaultRuntimeMinutes = defaultRuntime,
+            totalSeasons = if (parsedType == MediaType.SERIES) 0 else 1,
+            totalEpisodes = if (parsedType == MediaType.SERIES) 0 else 1,
+            posterKey = posterKey,
+            posterUrl = resolvedPosterUrl,
+            fallbackPosterUrl = resolvedFallbackUrl,
+            externalUrl = resolvedExternalUrl,
+            accentHex = accentHex
+        )
+    }
+}
+
+/**
+ * Accurate cumulative watch-time and episode progress calculator for TV Series.
+ *
+ * When exact per-season episode counts are known (fetched from TVMaze `/shows/{id}/episodes`),
+ * seasons 1..(currentSeason - 1) are summed using each season's exact episode count, plus
+ * [currentEpisodeInSeason] for the active season.
+ *
+ * Example: The Mentalist `[23, 23, 24, 24, 22, 22, 13]` at Season 6, Episode 7:
+ *   priorSeasons (S1..S5) = 23 + 23 + 24 + 24 + 22 = 116 episodes
+ *   activeSeason (S6)     = 7 episodes
+ *   totalWatchedEpisodes  = 123 / 151 episodes
+ *   totalWatchMinutes     = 123 * 43 = 5,289 min (88h 9m)
+ */
+object SeriesProgressMath {
+
+    data class ProgressResult(
+        val knownTotalSeasons: Int?,          // null when unverified
+        val knownTotalEpisodes: Int?,         // null when unverified
+        val maxSelectableSeason: Int,
+        val maxSelectableEpisodeInSeason: Int,
+        val priorSeasonsEpisodes: Int,
+        val currentSeasonEpisodes: Int,
+        val totalWatchedEpisodes: Int,
+        val totalWatchMinutes: Long,
+        val progressFraction: Float,
+        val hasVerifiedSeasonBreakdown: Boolean
+    )
+
+    fun calculate(
+        item: MediaItem,
+        currentSeason: Int,
+        currentEpisodeInSeason: Int
+    ): ProgressResult {
+        val avgRuntime = item.defaultRuntimeMinutes.takeIf { it in 5..240 } ?: 45
+        val counts = item.seasonEpisodeCounts.filter { it > 0 }
+
+        if (counts.isNotEmpty()) {
+            val totalSeasons = counts.size
+            val totalEpisodes = counts.sum()
+            val safeSeason = currentSeason.coerceIn(1, totalSeasons)
+            val seasonMaxEp = counts[safeSeason - 1]
+            val safeEp = currentEpisodeInSeason.coerceIn(0, seasonMaxEp)
+            val priorEps = counts.take(safeSeason - 1).sum()
+            val watchedEps = (priorEps + safeEp).coerceIn(0, totalEpisodes)
+            return ProgressResult(
+                knownTotalSeasons = totalSeasons,
+                knownTotalEpisodes = totalEpisodes,
+                maxSelectableSeason = totalSeasons,
+                maxSelectableEpisodeInSeason = seasonMaxEp,
+                priorSeasonsEpisodes = priorEps,
+                currentSeasonEpisodes = safeEp,
+                totalWatchedEpisodes = watchedEps,
+                totalWatchMinutes = watchedEps.toLong() * avgRuntime.toLong(),
+                progressFraction = if (totalEpisodes > 0) (watchedEps.toFloat() / totalEpisodes.toFloat()).coerceIn(0f, 1f) else 0f,
+                hasVerifiedSeasonBreakdown = true
+            )
+        }
+
+        // Fallback when per-season breakdown is not yet loaded (offline or pending TVMaze lookup):
+        // Never cap artificially at 2 seasons!
+        val knownSeasons = item.totalSeasons.takeIf { it > 0 }
+        val knownTotalEps = item.totalEpisodes.takeIf { it > 0 }
+        val maxSeason = maxOf(knownSeasons ?: 0, currentSeason, 30)
+        val estimatedEpsPerSeason = when {
+            knownSeasons != null && knownTotalEps != null && knownTotalEps >= knownSeasons ->
+                ((knownTotalEps.toDouble() / knownSeasons.toDouble()).toInt()).coerceAtLeast(1)
+            else -> 12
+        }
+        val safeSeason = currentSeason.coerceIn(1, maxSeason)
+        val maxEpInSeason = maxOf(estimatedEpsPerSeason, currentEpisodeInSeason, 30)
+        val safeEp = currentEpisodeInSeason.coerceIn(0, maxEpInSeason)
+        val priorEps = (safeSeason - 1) * estimatedEpsPerSeason
+        val watchedEps = if (knownTotalEps != null && knownSeasons != null && safeSeason <= knownSeasons) {
+            (priorEps + safeEp).coerceAtMost(knownTotalEps)
+        } else {
+            priorEps + safeEp
+        }
+        val denomEpisodes = knownTotalEps ?: (maxOf(safeSeason, knownSeasons ?: safeSeason) * estimatedEpsPerSeason)
+        return ProgressResult(
+            knownTotalSeasons = knownSeasons,
+            knownTotalEpisodes = knownTotalEps,
+            maxSelectableSeason = maxSeason,
+            maxSelectableEpisodeInSeason = maxEpInSeason,
+            priorSeasonsEpisodes = priorEps,
+            currentSeasonEpisodes = safeEp,
+            totalWatchedEpisodes = watchedEps,
+            totalWatchMinutes = watchedEps.toLong() * avgRuntime.toLong(),
+            progressFraction = if (denomEpisodes > 0) (watchedEps.toFloat() / denomEpisodes.toFloat()).coerceIn(0f, 1f) else 0f,
+            hasVerifiedSeasonBreakdown = false
+        )
+    }
 }
 
 data class TierRow(
@@ -266,8 +416,26 @@ data class ActivityDoc(
     val parsedAction: ActivityActionType get() = ActivityActionType.fromRaw(actionType)
 }
 
+@Keep
+@IgnoreExtraProperties
+data class CatalogItemCoordinateDoc(
+    @DocumentId val id: String = "",
+    val itemId: String = "",
+    val mediaType: String = MediaType.GAME.name,
+    val x: Double = 0.5,
+    val y: Double = 0.5,
+    val clusterId: String = "cluster_0",
+    val clusterNameTr: String = "",
+    val clusterNameEn: String = "",
+    val clusterNameDe: String = "",
+    val uncertainPosition: Boolean = false,
+    val pipelineVersion: Long = 1L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
 }
+

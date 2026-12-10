@@ -33,9 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Tune
@@ -85,6 +87,8 @@ import com.example.data.MediaType
 import com.example.data.TierListDoc
 import com.example.data.TierRow
 import com.example.data.defaultTierRows
+import com.example.ui.components.HolographicStyle
+import com.example.ui.components.HolographicTiltCard
 import com.example.ui.components.PosterArtwork
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
@@ -93,6 +97,7 @@ import com.example.ui.i18n.localizedTitle
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ElectricVioletBright
 import com.example.ui.theme.LocalArsivimColors
+import com.example.ui.theme.StarGold
 import com.example.ui.theme.parseHexColor
 import kotlin.math.roundToInt
 
@@ -107,7 +112,12 @@ fun TierListScreen(
     username: String,
     listState: LazyListState,
     onSaveTierList: (id: String, title: String, category: String, rows: List<TierRow>) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onOpenVersusTournament: () -> Unit = {},
+    requestedListId: String? = null,
+    onConsumeRequestedListId: () -> Unit = {},
+    prioritizedMediaId: String? = null,
+    extraBottomPaddingDp: Int = 0
 ) {
     val ext = LocalArsivimColors.current
     val s = appStrings()
@@ -120,7 +130,19 @@ fun TierListScreen(
     var rows by remember { mutableStateOf(tierLists.firstOrNull()?.parsedRows() ?: defaultTierRows()) }
     var hasSyncedOnce by remember { mutableStateOf(false) }
 
-    LaunchedEffect(tierLists) {
+    LaunchedEffect(tierLists, requestedListId) {
+        if (requestedListId != null) {
+            val target = tierLists.firstOrNull { it.id == requestedListId }
+            if (target != null) {
+                activeListId = target.id
+                editableTitle = target.title
+                editableCategory = target.category
+                rows = target.parsedRows()
+                hasSyncedOnce = true
+                onConsumeRequestedListId()
+                return@LaunchedEffect
+            }
+        }
         if (tierLists.isNotEmpty() && !hasSyncedOnce) {
             val first = tierLists.first()
             activeListId = first.id
@@ -145,10 +167,12 @@ fun TierListScreen(
 
     val catalogById = remember(catalog) { catalog.associateBy { it.id } }
     val placedIds = remember(rows) { rows.flatMap { it.itemIds }.toSet() }
-    val poolItems = remember(catalog, placedIds, poolFilter) {
-        catalog.filter { item ->
+    val poolItems = remember(catalog, placedIds, poolFilter, prioritizedMediaId) {
+        val base = catalog.filter { item ->
             item.id !in placedIds && (poolFilter == null || item.type == poolFilter)
         }
+        if (prioritizedMediaId == null) base
+        else base.sortedByDescending { it.id == prioritizedMediaId }
     }
 
     fun moveItemToRow(mediaId: String, targetRowId: String?) {
@@ -169,7 +193,7 @@ fun TierListScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 124.dp),
+            contentPadding = PaddingValues(bottom = (124 + extraBottomPaddingDp).dp),
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -308,6 +332,90 @@ fun TierListScreen(
                         }
                     }
 
+                    Spacer(Modifier.height(10.dp))
+
+                    // Versus Tournament Quick-Launch Card
+                    Surface(
+                        color = ElectricViolet.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, StarGold.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenVersusTournament()
+                            }
+                            .testTag("tier_open_versus_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(StarGold.copy(alpha = 0.2f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = StarGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when (s.language) {
+                                        AppLanguage.TR -> "Bire Bir Kapışma (Turnuva)"
+                                        AppLanguage.EN -> "1v1 Versus Tournament"
+                                        AppLanguage.DE -> "1-gegen-1 Turnier"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = when (s.language) {
+                                        AppLanguage.TR -> "İkişer ikişer seç, Tier List'in otomatik oluşsun"
+                                        AppLanguage.EN -> "Pick 1v1 winners to auto-build your Tier List"
+                                        AppLanguage.DE -> "Wähle 1v1-Sieger für deine automatische Tier List"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                color = StarGold,
+                                shape = CircleShape
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bolt,
+                                        contentDescription = null,
+                                        tint = Color(0xFF1A1200),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "VS",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                        color = Color(0xFF1A1200)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = s.tierTipText,
@@ -409,9 +517,12 @@ fun TierListScreen(
                                 items(row.itemIds, key = { "${row.id}_$it" }) { mediaId ->
                                     val item = catalogById[mediaId]
                                     if (item != null) {
+                                        val isSTierRow = row.id.equals("S", ignoreCase = true) ||
+                                            row.label.trim().equals("S", ignoreCase = true)
                                         DraggableTierTile(
                                             item = item,
                                             justDropped = lastDroppedMediaId == item.id,
+                                            isSTier = isSTierRow,
                                             onTap = { quickAssignItem = item },
                                             onDragStart = { startRoot ->
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -862,6 +973,7 @@ private fun DraggableTierTile(
     item: MediaItem,
     justDropped: Boolean,
     tileWidthDp: Int = 52,
+    isSTier: Boolean = false,
     onTap: () -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragDelta: (Offset) -> Unit,
@@ -877,33 +989,36 @@ private fun DraggableTierTile(
         ),
         label = "tier_drop_bounce"
     )
+    val tileShape = RoundedCornerShape(10.dp)
+    val baseModifier = Modifier
+        .scale(bounceScale)
+        .width(tileWidthDp.dp)
+        .aspectRatio(2f / 3f)
+        .onGloballyPositioned { coords ->
+            tileOriginInRoot = coords.boundsInRoot().topLeft
+        }
+        .border(
+            width = if (isSTier) 1.25.dp else 1.dp,
+            color = if (isSTier) StarGold.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.16f),
+            shape = tileShape
+        )
+        .clickable(onClick = onTap)
+        .pointerInput(item.id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { localOffset ->
+                    onDragStart(tileOriginInRoot + localOffset)
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    onDragDelta(dragAmount)
+                },
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel
+            )
+        }
+        .testTag("tier_tile_${item.id}")
 
-    Box(
-        modifier = Modifier
-            .scale(bounceScale)
-            .width(tileWidthDp.dp)
-            .aspectRatio(2f / 3f)
-            .onGloballyPositioned { coords ->
-                tileOriginInRoot = coords.boundsInRoot().topLeft
-            }
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onTap)
-            .pointerInput(item.id) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { localOffset ->
-                        onDragStart(tileOriginInRoot + localOffset)
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        onDragDelta(dragAmount)
-                    },
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragCancel
-                )
-            }
-            .testTag("tier_tile_${item.id}")
-    ) {
+    val tileBody: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         PosterArtwork(item = item, modifier = Modifier.fillMaxSize())
         val s = appStrings()
         Box(
@@ -921,6 +1036,25 @@ private fun DraggableTierTile(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+
+    if (isSTier) {
+        HolographicTiltCard(
+            shape = tileShape,
+            cornerRadius = 10.dp,
+            style = HolographicStyle.PRISMATIC_S_TIER,
+            accentColor = StarGold,
+            maxTiltDegrees = 12f,
+            foilIntensity = 1.15f,
+            modifier = baseModifier
+                .shadow(8.dp, tileShape, ambientColor = StarGold.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.4f)),
+            content = tileBody
+        )
+    } else {
+        Box(
+            modifier = baseModifier.clip(tileShape),
+            content = tileBody
+        )
     }
 }
 

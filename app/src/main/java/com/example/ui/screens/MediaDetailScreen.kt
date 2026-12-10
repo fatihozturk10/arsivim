@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -36,17 +39,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,6 +67,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -79,13 +92,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CatalogData
+import com.example.data.MediaExternalLink
 import com.example.data.MediaItem
+import com.example.data.MediaLinkKind
+import com.example.data.MediaLinksResolver
 import com.example.data.MediaType
+import com.example.data.SeriesProgressMath
 import com.example.data.TrackingStatus
 import com.example.data.UserMediaEntry
+import com.example.ui.components.AnimatedDrawnCheckmark
+import com.example.ui.components.BookmarkRibbonOverlay
+import com.example.ui.components.HolographicStyle
+import com.example.ui.components.HolographicTiltCard
+import com.example.ui.components.InfiniteSpotlightCarousel
+import com.example.ui.components.PlatformBrandLogo
 import com.example.ui.components.PosterArtwork
 import com.example.ui.components.PosterCard
 import com.example.ui.components.statusIcon
+import com.example.ui.components.trackDetailHeroPoster
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedLabel
@@ -112,6 +136,8 @@ fun MediaDetailScreen(
     libraryMap: Map<String, UserMediaEntry>,
     isTimerRunningForThis: Boolean,
     activeTimerSeconds: Long,
+    isLoadingSeriesMeta: Boolean = false,
+    onEnsureSeriesMetadata: () -> Unit = {},
     onBack: () -> Unit,
     onSaveEntry: (
         status: TrackingStatus,
@@ -126,14 +152,24 @@ fun MediaDetailScreen(
     onAddToTier: (String) -> Unit,
     onOpenSimilar: (MediaItem) -> Unit,
     onQuickStatusSimilar: (MediaItem, TrackingStatus) -> Unit = { _, _ -> },
-    onQuickAddTierSimilar: (MediaItem) -> Unit = {}
+    onQuickAddTierSimilar: (MediaItem) -> Unit = {},
+    onGuideSignal: ((String) -> Unit)? = null,
+    extraBottomPaddingDp: Int = 0
 ) {
     BackHandler(onBack = onBack)
+
+    LaunchedEffect(item.id, item.type) {
+        if (item.type == MediaType.SERIES && item.seasonEpisodeCounts.isEmpty()) {
+            onEnsureSeriesMetadata()
+        }
+    }
 
     val ext = LocalArsivimColors.current
     val s = appStrings()
     val haptic = LocalHapticFeedback.current
-    val ambientColor = remember(item.accentHex) { parseHexColor(item.accentHex) }
+    val ambientColor = remember(item.accentHex) {
+        parseHexColor(item.accentHex, ElectricViolet)
+    }
 
     var selectedStatus by remember(item.id, userEntry) {
         mutableStateOf(userEntry?.parsedStatus ?: TrackingStatus.COMPLETED)
@@ -150,11 +186,23 @@ fun MediaDetailScreen(
         mutableIntStateOf((mins % 60L).toInt())
     }
     var seasonInput by remember(item.id, userEntry) {
-        mutableIntStateOf((userEntry?.currentSeason ?: 1L).toInt().coerceIn(1, item.totalSeasons.coerceAtLeast(1)))
+        mutableIntStateOf((userEntry?.currentSeason ?: 1L).toInt().coerceAtLeast(1))
     }
     var episodeInput by remember(item.id, userEntry) {
-        mutableIntStateOf((userEntry?.currentEpisode ?: 0L).toInt().coerceIn(0, item.totalEpisodes.coerceAtLeast(1)))
+        mutableIntStateOf((userEntry?.currentEpisode ?: 0L).toInt().coerceAtLeast(0))
     }
+
+    // Once exact per-season episode counts arrive from TVMaze, keep saved season/episode safely within real bounds
+    LaunchedEffect(item.id, item.seasonEpisodeCounts) {
+        val counts = item.seasonEpisodeCounts.filter { it > 0 }
+        if (counts.isNotEmpty()) {
+            val clampedSeason = seasonInput.coerceIn(1, counts.size)
+            if (clampedSeason != seasonInput) seasonInput = clampedSeason
+            val maxEpInSeason = counts[clampedSeason - 1]
+            if (episodeInput > maxEpInSeason) episodeInput = maxEpInSeason
+        }
+    }
+
     var movieRewatches by remember(item.id, userEntry) {
         val base = item.defaultRuntimeMinutes.coerceAtLeast(1)
         val count = ((userEntry?.minutesSpent ?: base.toLong()).toInt() / base).coerceAtLeast(1)
@@ -164,10 +212,26 @@ fun MediaDetailScreen(
         mutableStateOf(userEntry?.review ?: "")
     }
 
+    val seriesProgress = remember(
+        item.id,
+        item.seasonEpisodeCounts,
+        item.totalSeasons,
+        item.totalEpisodes,
+        item.defaultRuntimeMinutes,
+        seasonInput,
+        episodeInput
+    ) {
+        SeriesProgressMath.calculate(
+            item = item,
+            currentSeason = seasonInput,
+            currentEpisodeInSeason = episodeInput
+        )
+    }
+
     val computedTotalMinutes: Long = when (item.type) {
         MediaType.GAME -> (hoursInput * 60L) + minutesInput.toLong()
         MediaType.MOVIE -> (movieRewatches * item.defaultRuntimeMinutes).toLong()
-        MediaType.SERIES -> (episodeInput * item.defaultRuntimeMinutes).toLong()
+        MediaType.SERIES -> seriesProgress.totalWatchMinutes
     }
 
     val similarItems = remember(item, catalog) {
@@ -219,7 +283,7 @@ fun MediaDetailScreen(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 110.dp),
+            contentPadding = PaddingValues(bottom = (110 + extraBottomPaddingDp).dp),
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
@@ -274,14 +338,34 @@ fun MediaDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    PosterArtwork(
-                        item = item,
+                    val heroPosterShape = RoundedCornerShape(14.dp)
+                    HolographicTiltCard(
+                        shape = heroPosterShape,
+                        cornerRadius = 14.dp,
+                        style = HolographicStyle.EDITORIAL_HERO,
+                        accentColor = ambientColor,
+                        maxTiltDegrees = 10f,
+                        foilIntensity = 0.95f,
                         modifier = Modifier
                             .width(126.dp)
                             .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.5.dp, ambientColor.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                    )
+                            .trackDetailHeroPoster(item.id)
+                            .border(1.5.dp, ambientColor.copy(alpha = 0.65f), heroPosterShape)
+                    ) {
+                        PosterArtwork(
+                            item = item,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        BookmarkRibbonOverlay(
+                            visible = selectedStatus == TrackingStatus.WISHLIST,
+                            width = 22.dp,
+                            height = 34.dp,
+                            contentDesc = TrackingStatus.WISHLIST.localizedLabel(item.type, s),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 8.dp)
+                        )
+                    }
 
                     Column(modifier = Modifier.weight(1f)) {
                         Surface(
@@ -323,9 +407,40 @@ fun MediaDetailScreen(
                         Text(
                             text = item.genres.joinToString(" • "),
                             style = MaterialTheme.typography.labelMedium,
-                            color = ext.accentBright
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            // Real Official Watch / Play / Buy Links (Steam, PlayStation, Xbox, Netflix, Apple TV+, Max, JustWatch, IMDb, YouTube)
+            item(key = "external_links") {
+                val context = LocalContext.current
+                val platformLinks = remember(item.id, item.externalUrl, item.posterUrl, s.language) {
+                    MediaLinksResolver.resolveLinks(item, s.language)
+                }
+                if (platformLinks.isNotEmpty()) {
+                    MediaPlatformLinksSection(
+                        mediaType = item.type,
+                        links = platformLinks,
+                        lang = s.language,
+                        onOpenLink = { link ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }.onFailure {
+                                val errMsg = when (s.language) {
+                                    AppLanguage.TR -> "Bağlantı açılamadı"
+                                    AppLanguage.EN -> "Could not open link"
+                                    AppLanguage.DE -> "Link konnte nicht geöffnet werden"
+                                }
+                                Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
                 }
             }
 
@@ -395,6 +510,7 @@ fun MediaDetailScreen(
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             myRating = if (myRating == star.toDouble()) 0.0 else star.toDouble()
+                                            onGuideSignal?.invoke("rating")
                                         }
                                         .testTag("rating_star_$star"),
                                     contentAlignment = Alignment.Center
@@ -444,6 +560,7 @@ fun MediaDetailScreen(
                                             .clickable {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 selectedStatus = st
+                                                onGuideSignal?.invoke("status")
                                             }
                                             .testTag("detail_status_${st.name.lowercase()}")
                                     ) {
@@ -452,12 +569,22 @@ fun MediaDetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                                         ) {
-                                            Icon(
-                                                imageVector = statusIcon(st),
-                                                contentDescription = null,
-                                                tint = if (active) st.color else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(17.dp)
-                                            )
+                                            if (st == TrackingStatus.COMPLETED) {
+                                                AnimatedDrawnCheckmark(
+                                                    checked = active,
+                                                    size = 19.dp,
+                                                    accentColor = if (active) st.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    checkColor = Color(0xFF0B0B10),
+                                                    filledDisc = active
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = statusIcon(st),
+                                                    contentDescription = null,
+                                                    tint = if (active) st.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
                                             Text(
                                                 text = st.localizedLabel(item.type, s),
                                                 style = MaterialTheme.typography.labelLarge.copy(
@@ -525,14 +652,23 @@ fun MediaDetailScreen(
                                     NumberStepperBox(
                                         label = s.hoursLabel,
                                         value = hoursInput,
-                                        onMinus = { hoursInput = (hoursInput - 1).coerceAtLeast(0) },
-                                        onPlus = { hoursInput = (hoursInput + 1).coerceAtMost(5000) },
+                                        onMinus = {
+                                            hoursInput = (hoursInput - 1).coerceAtLeast(0)
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        onPlus = {
+                                            hoursInput = (hoursInput + 1).coerceAtMost(5000)
+                                            onGuideSignal?.invoke("time")
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                     NumberStepperBox(
                                         label = s.minutesLabel,
                                         value = minutesInput,
-                                        onMinus = { minutesInput = (minutesInput - 15).coerceAtLeast(0) },
+                                        onMinus = {
+                                            minutesInput = (minutesInput - 15).coerceAtLeast(0)
+                                            onGuideSignal?.invoke("time")
+                                        },
                                         onPlus = {
                                             if (minutesInput + 15 >= 60) {
                                                 hoursInput += 1
@@ -540,6 +676,7 @@ fun MediaDetailScreen(
                                             } else {
                                                 minutesInput += 15
                                             }
+                                            onGuideSignal?.invoke("time")
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -601,17 +738,85 @@ fun MediaDetailScreen(
                                     NumberStepperBox(
                                         label = s.watchesLabel,
                                         value = movieRewatches,
-                                        onMinus = { movieRewatches = (movieRewatches - 1).coerceAtLeast(1) },
-                                        onPlus = { movieRewatches = (movieRewatches + 1).coerceAtMost(50) },
+                                        onMinus = {
+                                            movieRewatches = (movieRewatches - 1).coerceAtLeast(1)
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        onPlus = {
+                                            movieRewatches = (movieRewatches + 1).coerceAtMost(50)
+                                            onGuideSignal?.invoke("time")
+                                        },
                                         modifier = Modifier.width(136.dp)
                                     )
                                 }
                             }
 
                             MediaType.SERIES -> {
-                                val progress = (episodeInput.toFloat() / item.totalEpisodes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                                val avgEpMin = item.defaultRuntimeMinutes.takeIf { it in 5..240 } ?: 45
+                                val percentInt = (seriesProgress.progressFraction * 100f).toInt().coerceIn(0, 100)
+                                val epUnit = when (s.language) {
+                                    AppLanguage.TR -> "bölüm"
+                                    AppLanguage.EN -> "ep"
+                                    AppLanguage.DE -> "Folgen"
+                                }
+
+                                if (isLoadingSeriesMeta) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = ext.accentBright
+                                        )
+                                        Text(
+                                            text = when (s.language) {
+                                                AppLanguage.TR -> "Gerçek sezon ve bölüm bilgileri alınıyor..."
+                                                AppLanguage.EN -> "Fetching real seasons & episodes..."
+                                                AppLanguage.DE -> "Staffeln & Folgen werden geladen..."
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val countSummary = if (seriesProgress.knownTotalEpisodes != null) {
+                                        "${seriesProgress.totalWatchedEpisodes} / ${seriesProgress.knownTotalEpisodes} $epUnit"
+                                    } else {
+                                        "${seriesProgress.totalWatchedEpisodes} $epUnit"
+                                    }
+                                    Text(
+                                        text = countSummary,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (seriesProgress.knownTotalEpisodes != null) {
+                                        Text(
+                                            text = if (s.language == AppLanguage.TR) "%$percentInt" else "$percentInt%",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = ext.accentBright
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+
                                 LinearProgressIndicator(
-                                    progress = { progress },
+                                    progress = { seriesProgress.progressFraction },
                                     color = ElectricViolet,
                                     trackColor = ext.elevatedSurface,
                                     modifier = Modifier
@@ -619,32 +824,145 @@ fun MediaDetailScreen(
                                         .height(8.dp)
                                         .clip(CircleShape)
                                 )
-                                Spacer(Modifier.height(10.dp))
+
+                                Spacer(Modifier.height(12.dp))
+
+                                val verifiedCounts = item.seasonEpisodeCounts.filter { it > 0 }
+                                val seasonStepperLabel = if (seriesProgress.knownTotalSeasons != null) {
+                                    "${s.seasonLabel} / ${seriesProgress.knownTotalSeasons}"
+                                } else {
+                                    s.seasonLabel
+                                }
+                                val episodeStepperLabel = if (seriesProgress.hasVerifiedSeasonBreakdown) {
+                                    "${s.episodeLabel} (S$seasonInput) / ${seriesProgress.maxSelectableEpisodeInSeason}"
+                                } else {
+                                    "${s.episodeLabel} (S$seasonInput)"
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     NumberStepperBox(
-                                        label = "${s.seasonLabel} / ${item.totalSeasons}",
+                                        label = seasonStepperLabel,
                                         value = seasonInput,
-                                        onMinus = { seasonInput = (seasonInput - 1).coerceAtLeast(1) },
-                                        onPlus = { seasonInput = (seasonInput + 1).coerceAtMost(item.totalSeasons.coerceAtLeast(1)) },
+                                        onMinus = {
+                                            val next = (seasonInput - 1).coerceAtLeast(1)
+                                            seasonInput = next
+                                            verifiedCounts.getOrNull(next - 1)?.let { cap ->
+                                                if (episodeInput > cap) episodeInput = cap
+                                            }
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        onPlus = {
+                                            val next = (seasonInput + 1).coerceAtMost(seriesProgress.maxSelectableSeason)
+                                            seasonInput = next
+                                            verifiedCounts.getOrNull(next - 1)?.let { cap ->
+                                                if (episodeInput > cap) episodeInput = cap
+                                            }
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        testTagPrefix = "series_season",
                                         modifier = Modifier.weight(1f)
                                     )
                                     NumberStepperBox(
-                                        label = "${s.episodeLabel} / ${item.totalEpisodes}",
+                                        label = episodeStepperLabel,
                                         value = episodeInput,
-                                        onMinus = { episodeInput = (episodeInput - 1).coerceAtLeast(0) },
-                                        onPlus = { episodeInput = (episodeInput + 1).coerceAtMost(item.totalEpisodes.coerceAtLeast(1)) },
+                                        onMinus = {
+                                            episodeInput = (episodeInput - 1).coerceAtLeast(0)
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        onPlus = {
+                                            episodeInput = (episodeInput + 1).coerceAtMost(seriesProgress.maxSelectableEpisodeInSeason)
+                                            onGuideSignal?.invoke("time")
+                                        },
+                                        testTagPrefix = "series_episode",
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                Spacer(Modifier.height(6.dp))
+
+                                Spacer(Modifier.height(8.dp))
+
+                                val priorRange = when {
+                                    seasonInput <= 1 -> null
+                                    seasonInput == 2 -> "S1: ${seriesProgress.priorSeasonsEpisodes}"
+                                    else -> "S1–S${seasonInput - 1}: ${seriesProgress.priorSeasonsEpisodes}"
+                                }
+                                val breakdownDetail = if (priorRange != null) {
+                                    "$priorRange + S$seasonInput: ${seriesProgress.currentSeasonEpisodes}"
+                                } else {
+                                    "S1: ${seriesProgress.currentSeasonEpisodes}"
+                                }
+                                val estimatedSuffix = if (!seriesProgress.hasVerifiedSeasonBreakdown && !isLoadingSeriesMeta) {
+                                    when (s.language) {
+                                        AppLanguage.TR -> " • tahmini"
+                                        AppLanguage.EN -> " • estimated"
+                                        AppLanguage.DE -> " • geschätzt"
+                                    }
+                                } else ""
+                                val breakdownLine = when (s.language) {
+                                    AppLanguage.TR -> "Toplam ${seriesProgress.totalWatchedEpisodes} bölüm ($breakdownDetail) × $avgEpMin dk$estimatedSuffix"
+                                    AppLanguage.EN -> "Total ${seriesProgress.totalWatchedEpisodes} ep ($breakdownDetail) × $avgEpMin min$estimatedSuffix"
+                                    AppLanguage.DE -> "Gesamt ${seriesProgress.totalWatchedEpisodes} Folgen ($breakdownDetail) × $avgEpMin Min.$estimatedSuffix"
+                                }
                                 Text(
-                                    text = "${s.seriesAutoTimeHint} (${item.defaultRuntimeMinutes} ${s.minuteShort})",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = breakdownLine,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+
+                                if (verifiedCounts.isNotEmpty()) {
+                                    val lastSeason = verifiedCounts.size
+                                    val lastSeasonEps = verifiedCounts.last()
+                                    val alreadyFinished = seasonInput == lastSeason && episodeInput == lastSeasonEps
+                                    if (!alreadyFinished) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Surface(
+                                            color = ElectricViolet.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .border(1.dp, ElectricViolet.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    seasonInput = lastSeason
+                                                    episodeInput = lastSeasonEps
+                                                    selectedStatus = TrackingStatus.COMPLETED
+                                                    onGuideSignal?.invoke("time")
+                                                    onGuideSignal?.invoke("status")
+                                                }
+                                                .testTag("series_mark_all_watched_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DoneAll,
+                                                    contentDescription = null,
+                                                    tint = ext.accentBright,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                val markAllLabel = when (s.language) {
+                                                    AppLanguage.TR -> "Tümünü Bitir (S$lastSeason • B$lastSeasonEps)"
+                                                    AppLanguage.EN -> "Mark All Watched (S$lastSeason • E$lastSeasonEps)"
+                                                    AppLanguage.DE -> "Alles gesehen (S$lastSeason • F$lastSeasonEps)"
+                                                }
+                                                Text(
+                                                    text = markAllLabel,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = ext.accentBright,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -846,24 +1164,229 @@ fun MediaDetailScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
-                    val simState = rememberLazyListState()
-                    LazyRow(
-                        state = simState,
-                        flingBehavior = rememberSnapFlingBehavior(simState),
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(similarItems, key = { it.id }) { sim ->
-                            PosterCard(
-                                item = sim,
-                                userEntry = libraryMap[sim.id],
-                                onClick = { onOpenSimilar(sim) },
-                                onQuickStatus = { st -> onQuickStatusSimilar(sim, st) },
-                                onQuickRate = { onOpenSimilar(sim) },
-                                onQuickAddTier = { onQuickAddTierSimilar(sim) },
-                                modifier = Modifier.width(128.dp)
+                    Spacer(Modifier.height(4.dp))
+                    InfiniteSpotlightCarousel(
+                        items = similarItems,
+                        cardWidth = 132.dp,
+                        pageSpacing = 12.dp,
+                        cornerRadius = 12.dp,
+                        glowColorFor = { parseHexColor(it.accentHex) }
+                    ) { sim, _, cardMod ->
+                        PosterCard(
+                            item = sim,
+                            userEntry = libraryMap[sim.id],
+                            onClick = { onOpenSimilar(sim) },
+                            onQuickStatus = { st -> onQuickStatusSimilar(sim, st) },
+                            onQuickRate = { onOpenSimilar(sim) },
+                            onQuickAddTier = { onQuickAddTierSimilar(sim) },
+                            modifier = cardMod
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPlatformLinksSection(
+    mediaType: MediaType,
+    links: List<MediaExternalLink>,
+    lang: AppLanguage,
+    onOpenLink: (MediaExternalLink) -> Unit
+) {
+    val ext = LocalArsivimColors.current
+    val sectionTitle = when (mediaType) {
+        MediaType.GAME -> when (lang) {
+            AppLanguage.TR -> "Satın Al & Oyna"
+            AppLanguage.EN -> "Buy & Play"
+            AppLanguage.DE -> "Kaufen & Spielen"
+        }
+        MediaType.MOVIE, MediaType.SERIES -> when (lang) {
+            AppLanguage.TR -> "İzle & Satın Al"
+            AppLanguage.EN -> "Watch & Buy"
+            AppLanguage.DE -> "Ansehen & Kaufen"
+        }
+    }
+    val sectionSubtitle = when (lang) {
+        AppLanguage.TR -> "Resmî mağaza, yayın ve fragman bağlantıları"
+        AppLanguage.EN -> "Official store, streaming & trailer links"
+        AppLanguage.DE -> "Offizielle Store-, Stream- & Trailer-Links"
+    }
+    val directTag = when (lang) {
+        AppLanguage.TR -> "DOĞRUDAN"
+        AppLanguage.EN -> "DIRECT"
+        AppLanguage.DE -> "DIREKT"
+    }
+
+    val primaryLink = links.first()
+    val secondaryLinks = links.drop(1)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
+            .testTag("detail_platform_links_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = sectionTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = sectionSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Primary Spotlight Link (Direct Steam / Netflix / Apple TV+ / Max / JustWatch)
+            val primaryBrand = parseHexColor(primaryLink.brandHex)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                primaryBrand.copy(alpha = if (ext.isDark) 0.26f else 0.16f),
+                                primaryBrand.copy(alpha = if (ext.isDark) 0.10f else 0.06f)
                             )
+                        )
+                    )
+                    .border(
+                        width = 1.2.dp,
+                        color = primaryBrand.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onOpenLink(primaryLink) }
+                    .padding(horizontal = 14.dp)
+                    .testTag("external_link_${primaryLink.id}"),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PlatformBrandLogo(
+                        platform = primaryLink.platform,
+                        size = 40.dp
+                    )
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = primaryLink.platformName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (primaryLink.isDirectPage) {
+                                Surface(
+                                    color = primaryBrand.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = directTag,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = if (ext.isDark) Color.White else primaryBrand,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "${primaryLink.actionLabel} • ${primaryLink.domainLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = primaryLink.actionLabel,
+                        tint = primaryBrand,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            // Secondary links in clean 2-column rows (min 56dp height for effortless 48dp+ touch targets)
+            if (secondaryLinks.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    secondaryLinks.chunked(2).forEach { rowLinks ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowLinks.forEach { link ->
+                                val brand = parseHexColor(link.brandHex)
+                                Surface(
+                                    color = ext.elevatedSurface,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(58.dp)
+                                        .border(1.dp, brand.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                                        .clickable { onOpenLink(link) }
+                                        .testTag("external_link_${link.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                    ) {
+                                        PlatformBrandLogo(
+                                            platform = link.platform,
+                                            size = 34.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = link.platformName,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = link.actionLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = link.actionLabel,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -931,7 +1454,8 @@ private fun NumberStepperBox(
     value: Int,
     onMinus: () -> Unit,
     onPlus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    testTagPrefix: String? = null
 ) {
     val ext = LocalArsivimColors.current
     val haptic = LocalHapticFeedback.current
@@ -940,10 +1464,16 @@ private fun NumberStepperBox(
             .clip(RoundedCornerShape(14.dp))
             .background(ext.elevatedSurface)
             .border(1.dp, ext.borderSubtle, RoundedCornerShape(14.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Spacer(Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -955,7 +1485,9 @@ private fun NumberStepperBox(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onMinus()
                 },
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_minus") else Modifier)
             ) {
                 Icon(Icons.Rounded.Remove, contentDescription = "$label -", modifier = Modifier.size(18.dp))
             }
@@ -972,7 +1504,9 @@ private fun NumberStepperBox(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onPlus()
                 },
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_plus") else Modifier)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "$label +", modifier = Modifier.size(18.dp))
             }

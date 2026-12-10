@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -83,6 +84,7 @@ class ArsivimRepository(
 
     private val keyTheme = stringPreferencesKey("theme_preference")
     private val keyRecentSearches = stringPreferencesKey("recent_searches_pipe")
+    private val keyPosterCache = stringPreferencesKey("resolved_poster_cache_v2")
 
     private fun requireUserId(expectedUserId: String? = null): String {
         val uid = auth.currentUser?.uid
@@ -122,6 +124,83 @@ class ArsivimRepository(
 
     suspend fun clearRecentSearches() {
         appContext.arsivimDataStore.edit { it[keyRecentSearches] = "" }
+    }
+
+    suspend fun getCachedPosterUrls(): Map<String, Pair<String, String?>> {
+        val raw = appContext.arsivimDataStore.data.first()[keyPosterCache].orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        val result = LinkedHashMap<String, Pair<String, String?>>()
+        raw.lineSequence().forEach { line ->
+            val parts = line.split("\t")
+            if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                val fallback = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                result[parts[0]] = parts[1] to fallback
+            }
+        }
+        return result
+    }
+
+    suspend fun saveCachedPosterUrls(entries: Map<String, Pair<String, String?>>) {
+        if (entries.isEmpty()) return
+        appContext.arsivimDataStore.edit { prefs ->
+            val existing = LinkedHashMap<String, Pair<String, String?>>()
+            prefs[keyPosterCache].orEmpty().lineSequence().forEach { line ->
+                val parts = line.split("\t")
+                if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    existing[parts[0]] = parts[1] to parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                }
+            }
+            existing.putAll(entries)
+            prefs[keyPosterCache] = existing.entries.joinToString("\n") { (id, urls) ->
+                "$id\t${urls.first}\t${urls.second.orEmpty()}"
+            }
+        }
+    }
+
+    // --- LOCAL DATASTORE STEAM LINK METADATA (owner-scoped per userId) ---
+
+    private fun steamLinkKey(userId: String) = stringPreferencesKey("linked_steam_account_v1_$userId")
+
+    fun observeLinkedSteamAccount(userId: String): Flow<SteamLinkedAccount?> =
+        appContext.arsivimDataStore.data.map { prefs ->
+            decodeSteamAccount(prefs[steamLinkKey(userId)].orEmpty())
+        }
+
+    suspend fun saveLinkedSteamAccount(userId: String, account: SteamLinkedAccount) {
+        appContext.arsivimDataStore.edit { prefs ->
+            prefs[steamLinkKey(userId)] = encodeSteamAccount(account)
+        }
+    }
+
+    suspend fun clearLinkedSteamAccount(userId: String) {
+        appContext.arsivimDataStore.edit { prefs ->
+            prefs.remove(steamLinkKey(userId))
+        }
+    }
+
+    private fun encodeSteamAccount(account: SteamLinkedAccount): String = listOf(
+        account.steamId64.replace("|", ""),
+        account.personaName.replace("|", " ").replace("\n", " "),
+        account.avatarUrl.replace("|", ""),
+        account.profileUrl.replace("|", ""),
+        account.lastSyncedAtMs.toString(),
+        account.syncedGamesCount.toString()
+    ).joinToString("|")
+
+    private fun decodeSteamAccount(raw: String): SteamLinkedAccount? {
+        if (raw.isBlank()) return null
+        val parts = raw.split("|")
+        if (parts.size < 6) return null
+        val id64 = parts[0].trim()
+        if (id64.isBlank()) return null
+        return SteamLinkedAccount(
+            steamId64 = id64,
+            personaName = parts[1].ifBlank { "Steam Oyuncusu" },
+            avatarUrl = parts[2],
+            profileUrl = parts[3].ifBlank { "https://steamcommunity.com/profiles/$id64" },
+            lastSyncedAtMs = parts[4].toLongOrNull() ?: 0L,
+            syncedGamesCount = parts[5].toIntOrNull() ?: 0
+        )
     }
 
     // --- FIRESTORE STREAMS (ESTIMATE server timestamps, strict owner-scoped paths) ---
@@ -420,6 +499,25 @@ class ArsivimRepository(
         }
     }
 
+    suspend fun setSteamConnectedFlag(userId: String, connected: Boolean): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId(userId)
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "steamConnected" to connected,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- LIBRARY ENTRY MUTATIONS ---
 
     suspend fun upsertLibraryEntry(
@@ -482,6 +580,93 @@ class ArsivimRepository(
                 ).await()
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun batchImportSteamGames(
+        userId: String,
+        games: List<SteamOwnedGame>,
+        existingLibrary: Map<String, UserMediaEntry>,
+        catalogById: Map<String, MediaItem>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): Result<Int> {
+        if (games.isEmpty()) return Result.success(0)
+        val path = "users/$userId/library"
+        return try {
+            val uid = requireUserId(userId)
+            val total = games.size
+            var processed = 0
+
+            // Chunk into batches of 40 writes so Firestore WriteBatch stays fast and reliable
+            games.chunked(40).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { steamGame ->
+                    val catalogMatch = steamGame.matchedCatalogId?.let { catalogById[it] }
+                    val item = steamGame.toMediaItem(catalogMatch)
+                    val docId = sanitizeDocId(item.id)
+                    val docRef = db.collection("users").document(uid).collection("library").document(docId)
+                    val existing = existingLibrary[item.id] ?: existingLibrary[docId]
+
+                    val safeTitle = item.title.trim().take(160).ifBlank { "Steam #${steamGame.appId}" }
+                    val safeYear = item.year.toLong().coerceIn(1900L, 2100L)
+                    val safeGenres = item.genres.take(6)
+                    val safePosterKey = item.posterKey.take(256)
+
+                    if (existing != null) {
+                        val mergedMinutes = maxOf(existing.minutesSpent, steamGame.playtimeMinutes)
+                            .coerceIn(0L, 3_000_000L)
+                        // Always apply the status explicitly confirmed/selected by the user in Steam sync preview
+                        val mergedStatus = steamGame.suggestedStatus
+                        batch.update(
+                            docRef,
+                            mapOf(
+                                "mediaTitle" to safeTitle,
+                                "mediaType" to MediaType.GAME.name,
+                                "status" to mergedStatus.name,
+                                "rating" to existing.rating.coerceIn(0.0, 10.0),
+                                "minutesSpent" to mergedMinutes,
+                                "currentSeason" to existing.currentSeason.coerceIn(0L, 200L),
+                                "currentEpisode" to existing.currentEpisode.coerceIn(0L, 5000L),
+                                "review" to existing.review.trim().take(600),
+                                "posterKey" to safePosterKey,
+                                "year" to safeYear,
+                                "genres" to safeGenres,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else {
+                        batch.set(
+                            docRef,
+                            mapOf(
+                                "userId" to uid,
+                                "mediaId" to item.id.take(128),
+                                "mediaTitle" to safeTitle,
+                                "mediaType" to MediaType.GAME.name,
+                                "status" to steamGame.suggestedStatus.name,
+                                "rating" to 0.0,
+                                "minutesSpent" to steamGame.playtimeMinutes.coerceIn(0L, 3_000_000L),
+                                "currentSeason" to 1L,
+                                "currentEpisode" to 0L,
+                                "review" to "",
+                                "posterKey" to safePosterKey,
+                                "year" to safeYear,
+                                "genres" to safeGenres,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+                batch.commit().await()
+                processed += chunk.size
+                onProgress(processed, total)
+            }
+            Result.success(processed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

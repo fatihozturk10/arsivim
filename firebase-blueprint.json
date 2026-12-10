@@ -97,9 +97,32 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "actorName", "mediaId", "mediaTitle", "mediaType", "actionType", "createdAt"]
+    },
+    "CatalogItemCoordinate": {
+      "title": "CatalogItemCoordinate",
+      "description": "Catalog-wide fixed 2D Star Atlas MDS coordinates and trilingual constellation metadata shared across all users.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "description": "Catalog media identifier matching document ID." },
+        "mediaType": { "type": "string", "enum": ["GAME", "MOVIE", "SERIES"], "description": "Media type." },
+        "x": { "type": "number", "description": "Normalized horizontal MDS coordinate in [0.0, 1.0]." },
+        "y": { "type": "number", "description": "Normalized vertical MDS coordinate in [0.0, 1.0]." },
+        "clusterId": { "type": "string", "description": "Deterministic constellation cluster identifier." },
+        "clusterNameTr": { "type": "string", "description": "Turkish constellation name." },
+        "clusterNameEn": { "type": "string", "description": "English constellation name." },
+        "clusterNameDe": { "type": "string", "description": "German constellation name." },
+        "uncertainPosition": { "type": "boolean", "description": "True when item had sparse metadata and position is estimated." },
+        "pipelineVersion": { "type": "integer", "description": "Deterministic MDS pipeline schema version." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["itemId", "mediaType", "x", "y", "clusterId", "clusterNameTr", "clusterNameEn", "clusterNameDe", "uncertainPosition", "pipelineVersion", "updatedAt"]
     }
   },
   "firestore": {
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItemCoordinate" },
+      "description": "Shared catalog-wide deterministic 2D Star Atlas coordinates and cluster metadata."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user profile, showcase favorites, and settings."

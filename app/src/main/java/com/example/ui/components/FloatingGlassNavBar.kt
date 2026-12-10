@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -42,18 +43,28 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,6 +74,7 @@ import com.example.ui.i18n.appStrings
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.ElectricVioletBright
 import com.example.ui.theme.LocalArsivimColors
+import kotlinx.coroutines.launch
 
 enum class MainTab(
     val labelTr: String,
@@ -87,6 +99,46 @@ fun FloatingGlassNavBar(
     val ext = LocalArsivimColors.current
     val haptic = LocalHapticFeedback.current
     val s = appStrings()
+
+    // Track local tab bounds inside the bar to drive the liquid-stretching indicator capsule
+    val tabBounds = remember { mutableStateMapOf<MainTab, Rect>() }
+    val pillLeft = remember { Animatable(0f) }
+    val pillRight = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    val targetBounds = tabBounds[selectedTab]
+    LaunchedEffect(selectedTab, targetBounds) {
+        val target = targetBounds ?: return@LaunchedEffect
+        if (!initialized) {
+            pillLeft.snapTo(target.left)
+            pillRight.snapTo(target.right)
+            initialized = true
+        } else {
+            val movingRight = target.left >= pillLeft.value
+            // Asymmetric dual-edge spring: leading edge shoots forward while trailing edge
+            // follows elastically — creating an unmistakable liquid stretch across tabs
+            val leadingSpec = spring<Float>(
+                dampingRatio = 0.78f,
+                stiffness = 620f
+            )
+            val trailingSpec = spring<Float>(
+                dampingRatio = 0.70f,
+                stiffness = 285f
+            )
+            launch {
+                pillLeft.animateTo(
+                    targetValue = target.left,
+                    animationSpec = if (movingRight) trailingSpec else leadingSpec
+                )
+            }
+            launch {
+                pillRight.animateTo(
+                    targetValue = target.right,
+                    animationSpec = if (movingRight) leadingSpec else trailingSpec
+                )
+            }
+        }
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -118,7 +170,73 @@ fun FloatingGlassNavBar(
                         color = if (ext.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
                         shape = RoundedCornerShape(30.dp)
                     )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .drawBehind {
+                        val ref = targetBounds ?: return@drawBehind
+                        if (!initialized) return@drawBehind
+                        val left = minOf(pillLeft.value, pillRight.value)
+                        val right = maxOf(pillLeft.value, pillRight.value)
+                        val width = (right - left).coerceAtLeast(1f)
+                        val baseHeight = ref.height.coerceAtLeast(1f)
+                        val vScale = MicroAnimationMath.liquidPillVerticalScale(width, ref.width)
+                        val pillHeight = baseHeight * vScale
+                        val top = ref.top + (baseHeight - pillHeight) / 2f
+                        val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
+
+                        // Extra luminous boost during active liquid stretch
+                        val stretchFactor = ((width / ref.width.coerceAtLeast(1f)) - 1f).coerceIn(0f, 1f)
+                        val fillAlpha = (if (ext.isDark) 0.22f else 0.14f) + stretchFactor * 0.10f
+
+                        // Soft ambient halo beneath the liquid capsule
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    ElectricViolet.copy(alpha = fillAlpha * 0.85f),
+                                    ElectricVioletBright.copy(alpha = fillAlpha * 1.15f),
+                                    ElectricViolet.copy(alpha = fillAlpha * 0.85f)
+                                ),
+                                startX = left,
+                                endX = right
+                            ),
+                            topLeft = Offset(left, top),
+                            size = Size(width, pillHeight),
+                            cornerRadius = corner
+                        )
+
+                        // Specular glass rim border on the sliding capsule
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (ext.isDark) 0.26f else 0.35f),
+                                    ElectricVioletBright.copy(alpha = 0.28f + stretchFactor * 0.22f)
+                                ),
+                                startY = top,
+                                endY = top + pillHeight
+                            ),
+                            topLeft = Offset(left + 0.5.dp.toPx(), top + 0.5.dp.toPx()),
+                            size = Size((width - 1.dp.toPx()).coerceAtLeast(1f), (pillHeight - 1.dp.toPx()).coerceAtLeast(1f)),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+
+                        // Crisp glowing indicator filament at the top center of the liquid pill
+                        val filamentW = (width * 0.34f).coerceIn(14.dp.toPx(), 34.dp.toPx())
+                        val cx = (left + right) * 0.5f
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    ElectricVioletBright.copy(alpha = 0.9f),
+                                    Color.Transparent
+                                ),
+                                startX = cx - filamentW / 2f,
+                                endX = cx + filamentW / 2f
+                            ),
+                            start = Offset(cx - filamentW / 2f, top + 1.5.dp.toPx()),
+                            end = Offset(cx + filamentW / 2f, top + 1.5.dp.toPx()),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -128,7 +246,10 @@ fun FloatingGlassNavBar(
                     onClick = { onSelectTab(MainTab.DISCOVER) },
                     modifier = Modifier
                         .weight(1f)
-                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_DISCOVER, it.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            tabBounds[MainTab.DISCOVER] = coords.boundsInParent()
+                            onReportAnchor(TourAnchorKeys.TAB_DISCOVER, coords.boundsInRoot())
+                        }
                 )
                 NavTabItem(
                     tab = MainTab.SEARCH,
@@ -136,14 +257,17 @@ fun FloatingGlassNavBar(
                     onClick = { onSelectTab(MainTab.SEARCH) },
                     modifier = Modifier
                         .weight(1f)
-                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_SEARCH, it.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            tabBounds[MainTab.SEARCH] = coords.boundsInParent()
+                            onReportAnchor(TourAnchorKeys.TAB_SEARCH, coords.boundsInRoot())
+                        }
                 )
 
                 // Center glowing "+" Quick Add button with tactile press spring
                 val addInteraction = remember { MutableInteractionSource() }
                 val addPressed by addInteraction.collectIsPressedAsState()
                 val addScale by animateFloatAsState(
-                    targetValue = if (addPressed) 0.92f else 1f,
+                    targetValue = if (addPressed) 0.90f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                     label = "add_fab_scale"
                 )
@@ -184,7 +308,10 @@ fun FloatingGlassNavBar(
                     onClick = { onSelectTab(MainTab.TIER_LIST) },
                     modifier = Modifier
                         .weight(1f)
-                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_TIER_LIST, it.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            tabBounds[MainTab.TIER_LIST] = coords.boundsInParent()
+                            onReportAnchor(TourAnchorKeys.TAB_TIER_LIST, coords.boundsInRoot())
+                        }
                 )
                 NavTabItem(
                     tab = MainTab.PROFILE,
@@ -192,7 +319,10 @@ fun FloatingGlassNavBar(
                     onClick = { onSelectTab(MainTab.PROFILE) },
                     modifier = Modifier
                         .weight(1f)
-                        .onGloballyPositioned { onReportAnchor(TourAnchorKeys.TAB_PROFILE, it.boundsInRoot()) }
+                        .onGloballyPositioned { coords ->
+                            tabBounds[MainTab.PROFILE] = coords.boundsInParent()
+                            onReportAnchor(TourAnchorKeys.TAB_PROFILE, coords.boundsInRoot())
+                        }
                 )
             }
         }
@@ -208,20 +338,18 @@ private fun NavTabItem(
 ) {
     val ext = LocalArsivimColors.current
     val haptic = LocalHapticFeedback.current
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.03f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tab_scale"
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "tab_icon_scale"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) ext.accentBright else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(200),
+        animationSpec = tween(220),
         label = "tab_color"
-    )
-    val pillBg by animateColorAsState(
-        targetValue = if (selected) ElectricViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f) else Color.Transparent,
-        animationSpec = tween(200),
-        label = "tab_pill_bg"
     )
 
     val s = appStrings()
@@ -234,9 +362,7 @@ private fun NavTabItem(
 
     Column(
         modifier = modifier
-            .scale(scale)
             .clip(RoundedCornerShape(20.dp))
-            .background(pillBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -254,7 +380,9 @@ private fun NavTabItem(
             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
             contentDescription = tabLabel,
             tint = contentColor,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier
+                .size(22.dp)
+                .scale(iconScale)
         )
         Spacer(Modifier.height(2.dp))
         Text(

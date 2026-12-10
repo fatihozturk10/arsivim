@@ -64,7 +64,11 @@ import com.example.data.MediaItem
 import com.example.data.MediaType
 import com.example.data.TrackingStatus
 import com.example.data.UserMediaEntry
+import com.example.ui.components.AnimatedDrawnCheckmark
+import com.example.ui.components.BookmarkRibbonOverlay
+import com.example.ui.components.LocalPosterMorphController
 import com.example.ui.components.PosterArtwork
+import com.example.ui.components.trackPosterMorphSource
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.localizedPlural
@@ -107,7 +111,13 @@ fun SearchScreen(
     }
 
     val allGenres = remember(catalog) {
-        catalog.flatMap { it.genres }.distinct().take(10)
+        catalog.flatMap { it.genres }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(18)
     }
 
     val combinedResults = remember(query, selectedType, selectedGenre, catalog, remoteResults) {
@@ -408,6 +418,9 @@ private fun SearchResultRow(
     val haptic = LocalHapticFeedback.current
     val currentStatus = userEntry?.parsedStatus
 
+    val morph = LocalPosterMorphController.current
+    val searchSlotKey = remember(item.id) { "search_${item.id}" }
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -415,7 +428,10 @@ private fun SearchResultRow(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
             .border(1.dp, ext.borderSubtle, RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen)
+            .clickable {
+                morph.prepareOpen(item = item, slotKey = searchSlotKey, sourceCornerRadiusDp = 10f)
+                onOpen()
+            }
             .testTag("search_result_${item.id}")
     ) {
         Row(
@@ -423,13 +439,27 @@ private fun SearchResultRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            PosterArtwork(
-                item = item,
+            Box(
                 modifier = Modifier
                     .width(64.dp)
                     .aspectRatio(2f / 3f)
+                    .trackPosterMorphSource(searchSlotKey)
                     .clip(RoundedCornerShape(10.dp))
-            )
+            ) {
+                PosterArtwork(
+                    item = item,
+                    modifier = Modifier.fillMaxSize()
+                )
+                BookmarkRibbonOverlay(
+                    visible = currentStatus == TrackingStatus.WISHLIST,
+                    width = 16.dp,
+                    height = 24.dp,
+                    contentDesc = s.inWishlist,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 4.dp)
+                )
+            }
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -545,7 +575,18 @@ private fun OneTapStatusChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = if (active) status.color else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+            if (status == TrackingStatus.COMPLETED) {
+                AnimatedDrawnCheckmark(
+                    checked = active,
+                    size = 15.dp,
+                    accentColor = if (active) status.color else MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkColor = Color(0xFF0B0B10),
+                    filledDisc = active,
+                    contentDesc = label
+                )
+            } else {
+                Icon(icon, contentDescription = label, tint = if (active) status.color else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(

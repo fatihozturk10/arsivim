@@ -63,25 +63,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.MediaPlatform
 import com.example.data.ProfileVisibility
+import com.example.data.SteamLinkedAccount
 import com.example.data.ThemePreference
 import com.example.data.UserProfile
+import com.example.ui.components.PlatformBrandLogo
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.LocalArsivimColors
 import com.example.ui.theme.StarGold
+import com.example.ui.theme.StatusCompleted
 
 @Composable
 fun SettingsScreen(
     profile: UserProfile,
     currentTheme: ThemePreference,
     currentLanguage: AppLanguage,
+    linkedSteamAccount: SteamLinkedAccount? = null,
     onSelectLanguage: (AppLanguage) -> Unit,
     onBack: () -> Unit,
     onReplayIntro: () -> Unit = {},
     onReplayTour: () -> Unit = {},
+    onOpenSteamConnect: () -> Unit = {},
     onUpdateSettings: (
         theme: ThemePreference,
         visibility: ProfileVisibility,
@@ -406,8 +412,39 @@ fun SettingsScreen(
                         )
                     }
 
+                    val isSteamLinked = linkedSteamAccount != null || profile.steamConnected
+                    val steamSubText = when {
+                        linkedSteamAccount != null -> when (s.language) {
+                            AppLanguage.TR -> "${linkedSteamAccount.personaName} • ${linkedSteamAccount.syncedGamesCount} oyun eşitlendi"
+                            AppLanguage.EN -> "${linkedSteamAccount.personaName} • ${linkedSteamAccount.syncedGamesCount} games synced"
+                            AppLanguage.DE -> "${linkedSteamAccount.personaName} • ${linkedSteamAccount.syncedGamesCount} Spiele"
+                        }
+                        else -> s.steamAccountSub
+                    }
+                    val steamBadgeLabel = if (isSteamLinked) {
+                        when (s.language) {
+                            AppLanguage.TR -> "Bağlı"
+                            AppLanguage.EN -> "Linked"
+                            AppLanguage.DE -> "Aktiv"
+                        }
+                    } else {
+                        when (s.language) {
+                            AppLanguage.TR -> "Bağla"
+                            AppLanguage.EN -> "Connect"
+                            AppLanguage.DE -> "Verbinden"
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenSteamConnect()
+                            }
+                            .padding(vertical = 4.dp)
+                            .testTag("settings_steam_connect_row"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -416,19 +453,42 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, tint = ext.accentBright)
+                            PlatformBrandLogo(
+                                platform = MediaPlatform.STEAM,
+                                size = 34.dp
+                            )
                             Column {
                                 Text(s.steamAccountTitle, style = MaterialTheme.typography.titleMedium)
-                                Text(s.steamAccountSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = steamSubText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSteamLinked) Color(0xFF66C0F4) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        Switch(
-                            checked = profile.steamConnected,
-                            onCheckedChange = { checked ->
-                                onUpdateSettings(currentTheme, visibility, profile.notificationsEnabled, profile.proSubscriber, checked)
-                            },
-                            colors = SwitchDefaults.colors(checkedTrackColor = ElectricViolet)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                color = if (isSteamLinked) StatusCompleted.copy(alpha = 0.16f) else Color(0xFF66C0F4).copy(alpha = 0.16f),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = steamBadgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isSteamLinked) StatusCompleted else Color(0xFF66C0F4),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -437,14 +497,14 @@ fun SettingsScreen(
         // Replay Interactive Usage Guide
         item(key = "replay_tour_section") {
             val tourTitle = when (s.language) {
-                AppLanguage.TR -> "Hızlı Kullanım Rehberi"
-                AppLanguage.EN -> "Interactive App Guide"
-                AppLanguage.DE -> "Schnellstart-Guide"
+                AppLanguage.TR -> "Uygulamayı Kullanmayı Öğret"
+                AppLanguage.EN -> "Teach Me How to Use"
+                AppLanguage.DE -> "App-Nutzung üben"
             }
             val tourSub = when (s.language) {
-                AppLanguage.TR -> "Uygulamanın tüm butonlarını adım adım canlı olarak öğren."
-                AppLanguage.EN -> "Step-by-step live walkthrough of every key feature."
-                AppLanguage.DE -> "Schritt-für-Schritt-Tour durch alle wichtigen Funktionen."
+                AppLanguage.TR -> "Film, dizi veya oyun seç; süre ayarla, puanla ve Tier List'e sırala."
+                AppLanguage.EN -> "Practice picking a title, logging time, rating & ranking on Tier List."
+                AppLanguage.DE -> "Übe Auswählen, Zeit erfassen, Bewerten & Tier List Schritt für Schritt."
             }
             Surface(
                 color = MaterialTheme.colorScheme.surface,

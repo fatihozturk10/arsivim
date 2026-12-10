@@ -26,9 +26,8 @@ object CatalogData {
             synopsisTr = "Ara Topraklar'da Elden Yüzüğü'nün gücünü yeniden birleştirmek için efsanevi yarı tanrılara meydan oku. Özgür keşif, ustalık isteyen dövüşler ve karanlık mitoloji bir arada.",
             defaultRuntimeMinutes = 5400, // 90 saat
             posterKey = "dark_fantasy",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_600x900_2x.jpg",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg",
-            posterDrawableRes = R.drawable.img_poster_dark_fantasy_1796811243759,
             accentHex = "#F59E0B",
             secondaryHex = "#1E192B",
             taglineTr = "Erdtree'nin gölgesinde yüksel.",
@@ -53,7 +52,6 @@ object CatalogData {
             synopsisTr = "İnsanlığın dünyadaki geleceği tükenirken bir grup kaşif, galaksiler arası bir solucan deliğinden geçerek yaşanabilir yeni bir yuva arar.",
             defaultRuntimeMinutes = 169,
             posterKey = "scifi_cosmos",
-            posterDrawableRes = R.drawable.img_poster_scifi_cosmos_1796811244676,
             accentHex = "#E5A93C",
             secondaryHex = "#0E1629",
             taglineTr = "Zaman ve yerçekiminin ötesinde bir yolculuk.",
@@ -79,7 +77,6 @@ object CatalogData {
             totalSeasons = 2,
             totalEpisodes = 16,
             posterKey = "post_apoc",
-            posterDrawableRes = R.drawable.img_poster_post_apoc_1796811244994,
             accentHex = "#34D399",
             secondaryHex = "#13231F",
             taglineTr = "Karanlıkta kaybolduğunda ışığı ara.",
@@ -103,9 +100,8 @@ object CatalogData {
             synopsisTr = "Night City'nin neon ışıklı sokaklarında ölümsüzlüğün anahtarını taşıyan bir paralı asker olarak hayatta kal ve kendi efsaneni yaz.",
             defaultRuntimeMinutes = 3900, // 65 saat
             posterKey = "neon_noir",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_600x900_2x.jpg",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/header.jpg",
-            posterDrawableRes = R.drawable.img_poster_neon_noir_1796811246930,
             accentHex = "#7C5CFF",
             secondaryHex = "#0E1D2F",
             taglineTr = "Night City seni ya efsane yapar ya yutar.",
@@ -151,10 +147,9 @@ object CatalogData {
             creatorOrStudio = "Larian Studios",
             synopsisTr = "Unutulmuş Diyarlar'da zihnindeki gizemli parazitin kaderini belirlerken grubunu kur; attığın her zar ve aldığın her karar hikayeyi kökten değiştirir.",
             defaultRuntimeMinutes = 6600, // 110 saat
-            posterKey = "dark_fantasy",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1086940/library_600x900_2x.jpg",
+            posterKey = "bg3_fantasy",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1086940/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1086940/header.jpg",
-            posterDrawableRes = R.drawable.img_poster_dark_fantasy_1796811243759,
             accentHex = "#D946EF",
             secondaryHex = "#23122D",
             taglineTr = "Kaderini zarlar değil seçimlerin yazar.",
@@ -176,8 +171,7 @@ object CatalogData {
             creatorOrStudio = "Denis Villeneuve",
             synopsisTr = "Paul Atreides, Fremen halkıyla birleşerek ailesini yok edenlere karşı intikam ve kehanet dolu bir yolculuğa çıkar.",
             defaultRuntimeMinutes = 166,
-            posterKey = "scifi_cosmos",
-            posterDrawableRes = R.drawable.img_poster_scifi_cosmos_1796811244676,
+            posterKey = "dune_desert",
             accentHex = "#F97316",
             secondaryHex = "#2C180D",
             taglineTr = "Çöl gücünü sadece onu dinleyenlere verir.",
@@ -199,7 +193,7 @@ object CatalogData {
             synopsisTr = "1899 Amerika'sında kanun kaçaklarının son günlerinde Arthur Morgan, çetesine sadakat ile kendi vicdanı arasında kalır.",
             defaultRuntimeMinutes = 4800, // 80 saat
             posterKey = "western_crimson",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1174180/library_600x900_2x.jpg",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1174180/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg",
             accentHex = "#EF4444",
             secondaryHex = "#2D1214",
@@ -223,8 +217,7 @@ object CatalogData {
             defaultRuntimeMinutes = 42,
             totalSeasons = 2,
             totalEpisodes = 18,
-            posterKey = "neon_noir",
-            posterDrawableRes = R.drawable.img_poster_neon_noir_1796811246930,
+            posterKey = "arcane_zaun",
             accentHex = "#06B6D4",
             secondaryHex = "#1A1230",
             taglineTr = "Her kare bir tablo.",
@@ -291,7 +284,7 @@ object CatalogData {
             synopsisTr = "Fimbulwinter dokuz diyarı sararken Kratos ve Atreus, yaklaşan Ragnarök kehanetine karşı yanıtları aramak için İskandinav tanrılarıyla yüzleşir.",
             defaultRuntimeMinutes = 2700, // 45 saat
             posterKey = "nordic_frost",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2322010/library_600x900_2x.jpg",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2322010/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2322010/header.jpg",
             accentHex = "#60A5FA",
             secondaryHex = "#101B2D",
@@ -355,7 +348,7 @@ object CatalogData {
             synopsisTr = "Yeraltı Dünyası Prensi Zagreus olarak Olimpos tanrılarının lütuflarıyla sürekli değişen odalardan kaçmaya çalış.",
             defaultRuntimeMinutes = 2100, // 35 saat
             posterKey = "underworld_ruby",
-            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1145360/library_600x900_2x.jpg",
+            posterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1145360/library_600x900.jpg",
             fallbackPosterUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1145360/header.jpg",
             accentHex = "#EF4444",
             secondaryHex = "#290F18",
@@ -374,8 +367,7 @@ object CatalogData {
             creatorOrStudio = "Denis Villeneuve",
             synopsisTr = "Genç bir Blade Runner, toplumun geri kalanını kaosa sürükleyebilecek gömülü bir sırrı keşfeder ve 30 yıldır kayıp olan Rick Deckard'ın izini sürer.",
             defaultRuntimeMinutes = 164,
-            posterKey = "neon_noir",
-            posterDrawableRes = R.drawable.img_poster_neon_noir_1796811246930,
+            posterKey = "br2049_amber",
             accentHex = "#A855F7",
             secondaryHex = "#1A1228",
             taglineTr = "İnsandan daha insan.",
@@ -462,9 +454,258 @@ object CatalogData {
             trendingRank = 20,
             similarIds = listOf("the_last_of_us", "breaking_bad", "oppenheimer")
         )
+    ) + CatalogExpansion.allExpandedItems
+
+    data class UpcomingRelease(
+        val item: MediaItem,
+        val releaseYear: Int,
+        val releaseMonth: Int?, // 1..12; null when only year/window is officially confirmed
+        val releaseDay: Int?,   // 1..31; null when only year/window is officially confirmed
+        val releaseLabelTr: String,
+        val releaseLabelEn: String,
+        val releaseLabelDe: String,
+        val hypeTagTr: String,
+        val hypeTagEn: String,
+        val hypeTagDe: String
+    ) {
+        val exactReleaseEpochMillis: Long?
+            get() {
+                val month = releaseMonth ?: return null
+                val day = releaseDay ?: return null
+                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                cal.set(releaseYear, month - 1, day, 0, 0, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                return cal.timeInMillis
+            }
+
+        fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long? =
+            exactReleaseEpochMillis?.let { (it - nowMillis).coerceAtLeast(0L) }
+
+        fun daysRemaining(nowMillis: Long = System.currentTimeMillis()): Int? =
+            remainingMillis(nowMillis)?.let { (it / 86_400_000L).toInt() }
+
+        fun isAlreadyReleased(nowMillis: Long = System.currentTimeMillis()): Boolean {
+            val target = exactReleaseEpochMillis ?: return false
+            return nowMillis >= target
+        }
+    }
+
+    val upcomingReleases: List<UpcomingRelease> = listOf(
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_gta_vi",
+                title = "Grand Theft Auto VI",
+                originalTitle = "Grand Theft Auto VI",
+                type = MediaType.GAME,
+                year = 2026,
+                genres = listOf("Açık Dünya", "Aksiyon", "Suç"),
+                communityRating = 9.8,
+                ratingCountLabel = "420B",
+                creatorOrStudio = "Rockstar Games",
+                synopsisTr = "Leonida eyaletinin neon ışıklı Vice City sokaklarında Lucia ve Jason'ın yüksek tempolu kaçış hikâyesi. Rockstar'ın resmi konsol çıkış tarihi 19 Kasım 2026.",
+                defaultRuntimeMinutes = 4800,
+                posterKey = "upcoming_gta_vi",
+                accentHex = "#FF4D8D",
+                secondaryHex = "#2A0F24",
+                taglineTr = "Leonida seni bekliyor.",
+                trendingRank = 101,
+                similarIds = listOf("cyberpunk_2077", "rdr2")
+            ),
+            releaseYear = 2026,
+            releaseMonth = 11,
+            releaseDay = 19,
+            releaseLabelTr = "19 Kas 2026",
+            releaseLabelEn = "Nov 19, 2026",
+            releaseLabelDe = "19. Nov. 2026",
+            hypeTagTr = "EN ÇOK BEKLENEN",
+            hypeTagEn = "MOST ANTICIPATED",
+            hypeTagDe = "MEISTERWARTET"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_dune_part_three",
+                title = "Dune: Part Three",
+                originalTitle = "Dune: Part Three",
+                type = MediaType.MOVIE,
+                year = 2026,
+                genres = listOf("Bilim Kurgu", "Dram", "Epik"),
+                communityRating = 9.4,
+                ratingCountLabel = "198B",
+                creatorOrStudio = "Denis Villeneuve",
+                synopsisTr = "Paul Atreides'in imparatorluk tahtındaki sınavı ve Arrakis'in geleceğini belirleyecek son kehanet. Villeneuve'ün Dune üçlemesinin görkemli finali.",
+                defaultRuntimeMinutes = 160,
+                posterKey = "upcoming_dune_part_three",
+                accentHex = "#FB923C",
+                secondaryHex = "#2C160C",
+                taglineTr = "Çöl son sözünü söylüyor.",
+                trendingRank = 102,
+                similarIds = listOf("dune_part_two", "interstellar")
+            ),
+            releaseYear = 2026,
+            releaseMonth = 12,
+            releaseDay = 18,
+            releaseLabelTr = "18 Ara 2026",
+            releaseLabelEn = "Dec 18, 2026",
+            releaseLabelDe = "18. Dez. 2026",
+            hypeTagTr = "IMAX FİNAL",
+            hypeTagEn = "IMAX FINALE",
+            hypeTagDe = "IMAX-FINALE"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_avengers_doomsday",
+                title = "Avengers: Doomsday",
+                originalTitle = "Avengers: Doomsday",
+                type = MediaType.MOVIE,
+                year = 2026,
+                genres = listOf("Aksiyon", "Bilim Kurgu", "Macera"),
+                communityRating = 9.1,
+                ratingCountLabel = "285B",
+                creatorOrStudio = "Marvel Studios • Russo Brothers",
+                synopsisTr = "Çoklu evren tehdit altındayken Doktor Doom'un yükselişine karşı kahramanlar yeni bir ittifakta bir araya geliyor.",
+                defaultRuntimeMinutes = 158,
+                posterKey = "upcoming_avengers_doomsday",
+                accentHex = "#10B981",
+                secondaryHex = "#0D241C",
+                taglineTr = "Kıyamet yaklaşıyor.",
+                trendingRank = 103,
+                similarIds = listOf("spider_verse", "interstellar")
+            ),
+            releaseYear = 2026,
+            releaseMonth = 12,
+            releaseDay = 18,
+            releaseLabelTr = "18 Ara 2026",
+            releaseLabelEn = "Dec 18, 2026",
+            releaseLabelDe = "18. Dez. 2026",
+            hypeTagTr = "BÜYÜK PRÖMİYER",
+            hypeTagEn = "EVENT FILM",
+            hypeTagDe = "GROSSE PREMIERE"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_the_odyssey",
+                title = "The Odyssey",
+                originalTitle = "The Odyssey",
+                type = MediaType.MOVIE,
+                year = 2026,
+                genres = listOf("Epik", "Macera", "Fantastik"),
+                communityRating = 9.5,
+                ratingCountLabel = "264B",
+                creatorOrStudio = "Christopher Nolan",
+                synopsisTr = "Christopher Nolan'ın IMAX kameralarla çektiği, Odysseus'un Truva Savaşı sonrası eve dönüşündeki destansı deniz yolculuğu.",
+                defaultRuntimeMinutes = 165,
+                posterKey = "upcoming_the_odyssey",
+                accentHex = "#F59E0B",
+                secondaryHex = "#261A0B",
+                taglineTr = "Efsane IMAX perdesinde uyanıyor.",
+                trendingRank = 104,
+                similarIds = listOf("interstellar", "oppenheimer", "dune_part_two")
+            ),
+            releaseYear = 2026,
+            releaseMonth = 7,
+            releaseDay = 17,
+            releaseLabelTr = "17 Tem 2026",
+            releaseLabelEn = "Jul 17, 2026",
+            releaseLabelDe = "17. Jul. 2026",
+            hypeTagTr = "IMAX PRÖMİYER",
+            hypeTagEn = "IMAX PREMIERE",
+            hypeTagDe = "IMAX-PREMIERE"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_spider_beyond",
+                title = "Spider-Man: Beyond the Spider-Verse",
+                originalTitle = "Spider-Man: Beyond the Spider-Verse",
+                type = MediaType.MOVIE,
+                year = 2027,
+                genres = listOf("Animasyon", "Aksiyon", "Bilim Kurgu"),
+                communityRating = 9.5,
+                ratingCountLabel = "240B",
+                creatorOrStudio = "Sony Pictures Animation",
+                synopsisTr = "Miles Morales'in çoklu evren destanının büyük finali. Gwen ve yeni Örümcek ekibi kaderin sınırlarını zorluyor.",
+                defaultRuntimeMinutes = 142,
+                posterKey = "upcoming_spider_beyond",
+                accentHex = "#EC4899",
+                secondaryHex = "#240F2B",
+                taglineTr = "Son ağ örülüyor.",
+                trendingRank = 105,
+                similarIds = listOf("spider_verse", "arcane")
+            ),
+            releaseYear = 2027,
+            releaseMonth = 6,
+            releaseDay = 18,
+            releaseLabelTr = "18 Haz 2027",
+            releaseLabelEn = "Jun 18, 2027",
+            releaseLabelDe = "18. Jun. 2027",
+            hypeTagTr = "ÜÇLEME FİNALİ",
+            hypeTagEn = "TRILOGY FINALE",
+            hypeTagDe = "TRILOGIE-FINALE"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_tlou_s3",
+                title = "The Last of Us: 3. Sezon",
+                originalTitle = "The Last of Us",
+                type = MediaType.SERIES,
+                year = 2027,
+                genres = listOf("Dram", "Hayatta Kalma", "Gerilim"),
+                communityRating = 9.3,
+                ratingCountLabel = "210B",
+                creatorOrStudio = "HBO • Craig Mazin",
+                synopsisTr = "HBO tarafından 2027 yılı için doğrulanan yeni sezonda Seattle'ın yıkıntıları arasında hikâyenin diğer yüzü açılıyor.",
+                defaultRuntimeMinutes = 60,
+                totalSeasons = 3,
+                totalEpisodes = 9,
+                posterKey = "upcoming_tlou_s3",
+                accentHex = "#2DD4BF",
+                secondaryHex = "#0E2422",
+                taglineTr = "Her seçimin bir bedeli var.",
+                trendingRank = 106,
+                similarIds = listOf("the_last_of_us", "shogun")
+            ),
+            releaseYear = 2027,
+            releaseMonth = null,
+            releaseDay = null,
+            releaseLabelTr = "2027 • HBO",
+            releaseLabelEn = "2027 • HBO",
+            releaseLabelDe = "2027 • HBO",
+            hypeTagTr = "YENİ SEZON",
+            hypeTagEn = "NEW SEASON",
+            hypeTagDe = "NEUE STAFFEL"
+        ),
+        UpcomingRelease(
+            item = MediaItem(
+                id = "upcoming_witcher_4",
+                title = "The Witcher IV",
+                originalTitle = "The Witcher IV",
+                type = MediaType.GAME,
+                year = 2028,
+                genres = listOf("Aksiyon RPG", "Karanlık Fantezi", "Açık Dünya"),
+                communityRating = 9.6,
+                ratingCountLabel = "315B",
+                creatorOrStudio = "CD Projekt Red",
+                synopsisTr = "Ciri'nin başrolünde olduğu yepyeni Witcher üçlemesinin ilk halkası. CD Projekt Red tarafından 2028 hedef penceresiyle geliştiriliyor.",
+                defaultRuntimeMinutes = 5100,
+                posterKey = "upcoming_witcher_4",
+                accentHex = "#34D399",
+                secondaryHex = "#0D241C",
+                taglineTr = "Kader kılıçla yazılır.",
+                trendingRank = 107,
+                similarIds = listOf("witcher_3", "elden_ring", "baldurs_gate_3")
+            ),
+            releaseYear = 2028,
+            releaseMonth = null,
+            releaseDay = null,
+            releaseLabelTr = "2028 • CDPR",
+            releaseLabelEn = "2028 • CDPR",
+            releaseLabelDe = "2028 • CDPR",
+            hypeTagTr = "YENİ DESTAN",
+            hypeTagEn = "NEW SAGA",
+            hypeTagDe = "NEUE SAGA"
+        )
     )
 
-    private val byId = allItems.associateBy { it.id }
+    private val byId = (allItems + upcomingReleases.map { it.item }).associateBy { it.id }
 
     fun findById(id: String): MediaItem? = byId[id]
 
@@ -569,5 +810,5 @@ object CatalogData {
             rating = 9.5,
             comment = "Sezon finali sonrası hâlâ etkisindeyim."
         )
-    )
+    ) + CatalogExpansion.extraActivities
 }

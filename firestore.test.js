@@ -300,3 +300,55 @@ test("Owner can CRUD tier_lists, friendships, and activities; cross-user denied"
   );
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("activities").get());
 });
+
+// --- 5. SHARED CATALOG STAR ATLAS COORDINATES (/items/{itemId}) ---
+
+test("Catalog /items/{itemId} enforces auth, [0..1] coordinate bounds, and denies delete", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  const validCoord = {
+    itemId: "elden_ring",
+    mediaType: "GAME",
+    x: 0.24,
+    y: 0.71,
+    clusterId: "cluster_0",
+    clusterNameTr: "Karanlık Fantezi Kuşağı",
+    clusterNameEn: "Dark Fantasy Belt",
+    clusterNameDe: "Dunkle-Fantasie-Gürtel",
+    uncertainPosition: false,
+    pipelineVersion: 1,
+    updatedAt: ts,
+  };
+
+  // Unauthenticated cannot read or write
+  await assertFails(unauthDb.collection("items").doc("elden_ring").get());
+  await assertFails(unauthDb.collection("items").doc("elden_ring").set(validCoord));
+
+  // Signed-in user can create and read shared catalog coordinates
+  await assertSucceeds(aliceDb.collection("items").doc("elden_ring").set(validCoord));
+  await assertSucceeds(bobDb.collection("items").doc("elden_ring").get());
+  await assertSucceeds(bobDb.collection("items").get());
+
+  // Out-of-bounds coordinate or extra ghost key must fail
+  await assertFails(
+    aliceDb.collection("items").doc("bad_item").set({
+      ...validCoord,
+      itemId: "bad_item",
+      x: 1.45,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("items").doc("ghost_item").set({
+      ...validCoord,
+      itemId: "ghost_item",
+      injectedField: true,
+    })
+  );
+
+  // Delete is strictly denied
+  await assertFails(aliceDb.collection("items").doc("elden_ring").delete());
+});
+

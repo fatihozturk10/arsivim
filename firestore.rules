@@ -112,7 +112,41 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidCatalogItemCoord(data, itemId) {
+      return data.itemId is string && data.itemId == itemId &&
+             isValidMediaType(data.mediaType) &&
+             data.x is number && data.x >= 0.0 && data.x <= 1.0 &&
+             data.y is number && data.y >= 0.0 && data.y <= 1.0 &&
+             data.clusterId is string && data.clusterId.size() >= 1 && data.clusterId.size() <= 64 &&
+             data.clusterNameTr is string && data.clusterNameTr.size() >= 1 && data.clusterNameTr.size() <= 80 &&
+             data.clusterNameEn is string && data.clusterNameEn.size() >= 1 && data.clusterNameEn.size() <= 80 &&
+             data.clusterNameDe is string && data.clusterNameDe.size() >= 1 && data.clusterNameDe.size() <= 80 &&
+             data.uncertainPosition is bool &&
+             data.pipelineVersion is int && data.pipelineVersion >= 1 && data.pipelineVersion <= 1000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- COLLECTION RULES ---
+
+    // Shared catalog-wide fixed 2D Star Atlas coordinates
+    match /items/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       incoming().keys().hasAll(['itemId', 'mediaType', 'x', 'y', 'clusterId', 'clusterNameTr', 'clusterNameEn', 'clusterNameDe', 'uncertainPosition', 'pipelineVersion', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['itemId', 'mediaType', 'x', 'y', 'clusterId', 'clusterNameTr', 'clusterNameEn', 'clusterNameDe', 'uncertainPosition', 'pipelineVersion', 'updatedAt']) &&
+                       isValidCatalogItemCoord(incoming(), itemId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       isValidCatalogItemCoord(incoming(), itemId) &&
+                       incoming().itemId == existing().itemId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['mediaType', 'x', 'y', 'clusterId', 'clusterNameTr', 'clusterNameEn', 'clusterNameDe', 'uncertainPosition', 'pipelineVersion', 'updatedAt']);
+
+      allow delete: if false;
+    }
 
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
